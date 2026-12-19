@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-alpha.4] - 2026-09-10
+### Removed
+- **Claude Design ring** — the `seven_day_omelette` window is no longer returned by the Anthropic usage API; the ring, its visibility toggle and its reset-display setting have been removed
+
+---
+
 ## [1.0.0-alpha.3] - 2026-05-18
 ### Added
 - **Claude Design ring** — fourth ring tracking the `seven_day_omelette` weekly usage window; independently toggleable from Settings → General with the same remaining-time / exact-date display options as the weekly ring; defaults to hidden
