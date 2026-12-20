@@ -48,14 +48,14 @@ def load_token():
         except Exception as e:
             logging.debug("Could not read credentials file: %s", e)
 
-    # if CONFIG_FILE.exists():
-    #     try:
-    #         data = json.loads(CONFIG_FILE.read_text())
-    #         token = data.get("oauth_token", "").strip()
-    #         if token:
-    #             return token
-    #     except Exception as e:
-    #         logging.debug("Could not read config file: %s", e)
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text())
+            token = data.get("oauth_token", "").strip()
+            if token:
+                return token
+        except Exception as e:
+            logging.debug("Could not read config file: %s", e)
 
     return None
 
