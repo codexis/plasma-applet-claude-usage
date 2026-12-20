@@ -6,7 +6,8 @@ import org.kde.plasma.components 3.0 as PlasmaComponents3
 // ── RingGauge ────────────────────────────────────────────────────────────────
 // A circular arc progress gauge matching the screenshot aesthetic.
 // Properties:
-//   value     – 0.0 to 1.0
+//   value     – 0.0 to 1.0, length of the arc
+//   percent   – number shown in the centre, in percent (independent of value)
 //   label     – "session" / "weekly"
 //   accent    – arc color
 //   ringBg    – background ring color
@@ -19,6 +20,7 @@ Item {
     id: gauge
 
     property real   value:         0.0
+    property real   percent:       0
     property string label:         ""
     property color  accent:        "#38bdf8"
     property color  ringBg:        "#1e2535"
@@ -33,6 +35,11 @@ Item {
     property real animValue: 0.0
     Behavior on animValue { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
     onValueChanged: animValue = value
+
+    // the centre number counts up together with the arc
+    property real animPercent: 0
+    Behavior on animPercent { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+    onPercentChanged: animPercent = percent
 
     // ring geometry
     readonly property real strokeW:     8
@@ -133,7 +140,7 @@ Item {
                     PlasmaComponents3.Label {
                         id: mainLabel
                         anchors.left: parent.left
-                        text: gauge.errMode ? "–" : (gauge.centerOverride !== "" ? gauge.centerOverride : Math.round(gauge.animValue * 100) + "%")
+                        text: gauge.errMode ? "–" : (gauge.centerOverride !== "" ? gauge.centerOverride : Math.round(gauge.animPercent) + "%")
                         color: gauge.errMode ? gauge.subColor : gauge.textColor
                         font.pixelSize: gauge.gaugeFont(0.22, Kirigami.Theme.defaultFont.pixelSize)
                         font.weight: Font.Bold

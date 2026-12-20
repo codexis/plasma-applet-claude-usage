@@ -5,6 +5,7 @@ import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components 3.0 as PlasmaComponents3
 import "../code/timeUtils.js" as TimeUtils
+import "../code/usage.js" as Usage
 
 
 PlasmoidItem {
@@ -17,12 +18,12 @@ PlasmoidItem {
     toolTipSubText: root.loaded
         ? (root.extraPresent
             ? i18n("Session: %1% · Weekly: %2% · Extra usage: %3%",
-                   Math.round(root.usage5h * 100),
-                   Math.round(root.usage7d * 100),
+                   root.percent5h,
+                   root.percent7d,
                    Math.round(root.usageExtra * 100))
             : i18n("Session: %1% · Weekly: %2%",
-                   Math.round(root.usage5h * 100),
-                   Math.round(root.usage7d * 100)))
+                   root.percent5h,
+                   root.percent7d))
         : (root.errorMsg || i18n("Loading…"))
 
     // ── Size ────────────────────────────────────────────────────────────────
@@ -33,8 +34,10 @@ PlasmoidItem {
     Layout.preferredHeight: 300
 
     // ── State ────────────────────────────────────────────────────────────────
-    property real usage5h:  0.0   // 0.0 – 1.0
+    property real usage5h:  0.0   // 0.0 – 1.0, utilization_precise: arc and color
     property real usage7d:  0.0
+    property int  percent5h: 0    // utilization: the integer shown, as on claude.ai
+    property int  percent7d: 0
     property string reset5h: ""
     property string reset7d: ""
     property string errorMsg: ""
@@ -57,7 +60,7 @@ PlasmoidItem {
     property int  _rateLimitRetry: 0     // minutes until next retry after 429
 
     readonly property var usageColorThresholds: ({
-        green: 0.5,
+        green: 0.7,
         yellow: 0.75,
         orange: 0.9
     })
@@ -137,32 +140,31 @@ PlasmoidItem {
             root._fetching = false
             if (!out) return
             try {
-                const obj = JSON.parse(out)
-                if (obj.error === "http_429") {
+                const r = Usage.parseUsage(JSON.parse(out))
+                if (r.error === "http_429") {
                     // back off: double the interval, cap at 30 min
                     root._pollInterval = Math.min(root._pollInterval * 2, root.kPollMax)
                     pollTimer.restart()
                     root._rateLimitRetry = Math.round(root._pollInterval / 60000)
                     root.errorMsg = "rate_limit"
                     root.loaded   = false
-                } else if (obj.error) {
-                    root.errorMsg = obj.error
+                } else if (r.error) {
+                    root.errorMsg = r.error
                     root.loaded   = false
                 } else {
-                    const u5 = obj.five_hour ? (obj.five_hour.utilization !== undefined ? obj.five_hour.utilization : 0) : 0
-                    const u7 = obj.seven_day ? (obj.seven_day.utilization !== undefined ? obj.seven_day.utilization : 0) : 0
-                    root.usage5h  = u5 / 100
-                    root.usage7d  = u7 / 100
-                    root.reset5h  = obj.five_hour ? obj.five_hour.resets_at : ""
-                    root.reset7d  = obj.seven_day ? obj.seven_day.resets_at : ""
-                    const ex = obj.extra_usage
-                    if (ex !== null && ex !== undefined) {
+                    root.usage5h   = r.session.value
+                    root.usage7d   = r.weekly.value
+                    root.percent5h = r.session.percent
+                    root.percent7d = r.weekly.percent
+                    root.reset5h   = r.session.resetsAt
+                    root.reset7d   = r.weekly.resetsAt
+                    if (r.extra !== null) {
                         root.extraPresent  = true
-                        root.extraEnabled  = ex.is_enabled === true
-                        root.usageExtra    = (ex.utilization   || 0) / 100
-                        root.extraLimit    = (ex.monthly_limit || 0) / 100
-                        root.extraUsed     = (ex.used_credits  || 0) / 100
-                        root.extraCurrency = ex.currency || ""
+                        root.extraEnabled  = r.extra.enabled
+                        root.usageExtra    = r.extra.value
+                        root.extraLimit    = r.extra.limit
+                        root.extraUsed     = r.extra.used
+                        root.extraCurrency = r.extra.currency
                     } else {
                         root.extraPresent = false
                     }
@@ -260,6 +262,7 @@ PlasmoidItem {
                     label:    i18n("Session")
                     Layout.fillHeight: true
                     Layout.fillWidth:  true
+                    percent:  root.percent5h
                     resetIn:  root.computeResetIn5h()
                     ringBg:   themeAdapter.ring
                     subColor: themeAdapter.subText
@@ -281,6 +284,7 @@ PlasmoidItem {
                     label:     i18n("Weekly")
                     Layout.fillHeight: true
                     Layout.fillWidth: true
+                    percent:   root.percent7d
                     resetIn:   root.computeResetIn7d()
                     ringBg:    themeAdapter.ring
                     subColor:  themeAdapter.subText
@@ -348,7 +352,7 @@ PlasmoidItem {
             font.pixelSize: Kirigami.Theme.smallFont.pixelSize
             font.weight: Font.Bold
             font.family: themeAdapter.monoFamily
-            text: root.loaded ? Math.round(root.usage5h * 100) + "%" : "…"
+            text: root.loaded ? root.percent5h + "%" : "…"
         }
     }
 }

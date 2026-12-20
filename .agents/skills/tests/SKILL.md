@@ -14,12 +14,13 @@ Three suites, one per runtime, all in CI (`.github/workflows/tests.yml`):
 | Suite | Runner | Tests | Covers |
 | --- | --- | --- | --- |
 | Python | `unittest` (stdlib) | `tests/python/test_fetch_usage.py` | `package/contents/code/fetch_usage.py` |
-| JS | Jest (Node) | `tests/js/timeUtils.test.js` | `package/contents/code/timeUtils.js` |
-| QML | Qt6 `qmltestrunner` | `tests/qml/tst_timeUtils.qml` | `timeUtils.js` again, in Qt's JS engine |
+| JS | Jest (Node) | `tests/js/timeUtils.test.js`, `tests/js/usage.test.js` | `package/contents/code/timeUtils.js`, `package/contents/code/usage.js` |
+| QML | Qt6 `qmltestrunner` | `tests/qml/tst_timeUtils.qml`, `tests/qml/tst_usage.qml` | both JS files again, in Qt's JS engine |
 
 No suite loads `main.qml`, `RingGauge.qml`, the config pages or `ThemeAdapter.qml` — they import
 Plasma modules that only exist inside a Plasma shell. Logic that needs a test belongs in
-`timeUtils.js` (pure functions, both engines) or `fetch_usage.py`, not in QML.
+`timeUtils.js` (time formatting), `usage.js` (reading the API response) — pure functions, both
+engines — or `fetch_usage.py`, not in QML.
 
 ## Commands
 
@@ -29,7 +30,7 @@ Plasma modules that only exist inside a Plasma shell. Logic that needs a test be
 | `python3 -m unittest discover tests/python -k token` | Python tests whose name matches |
 | `npm test` | all Jest tests (`jest`, from `package.json`) |
 | `npx jest -t formatResetTime` | Jest tests whose name matches |
-| `/usr/lib/qt6/bin/qmltestrunner -input tests/qml/tst_timeUtils.qml` | QML tests, Qt6 runner |
+| `/usr/lib/qt6/bin/qmltestrunner -input tests/qml` | all QML tests (`tst_*.qml`), Qt6 runner, as in CI |
 | `make test` | all three, but `make test-js` runs `npm install` first and `make test-qml` calls bare `qmltestrunner` |
 
 `unittest` and Jest exit non-zero on a failure, a wrong path or zero collected tests (`unittest`
@@ -94,12 +95,12 @@ that returns it (the code uses `with urlopen(...) as resp`).
 
 `HTTPError(..., None)` emits a `ResourceWarning` on cleanup — noise, not a failure.
 
-## JS (`tests/js/timeUtils.test.js`)
+## JS (`tests/js/*.test.js`)
 
-`timeUtils.js` is a Qt `.pragma library`, not a CommonJS module. The test reads it as text, strips
+`timeUtils.js` and `usage.js` are Qt `.pragma library` files, not CommonJS modules. The test reads it as text, strips
 the pragma and evaluates it with `new Function`, exporting functions **by an explicit list**
-(`tests/js/timeUtils.test.js:12`). A new function in `timeUtils.js` must be added to that list, or
-the test file fails with a `ReferenceError`.
+(`tests/js/timeUtils.test.js:12`, `tests/js/usage.test.js:11`). A new public function must be added
+to that list, or the test file fails with a `ReferenceError`.
 
 Consequences of that loader:
 
@@ -113,9 +114,10 @@ are Qt signatures: Qt reads the second argument as a format, Node reads it as op
 it. That is why the existing Jest cases for `formatResetDate`/`formatResetTime` accept either `Apr`
 or `4/20`. Don't tighten those in Jest — pin the exact format in the QML test.
 
-## QML (`tests/qml/tst_timeUtils.qml`)
+## QML (`tests/qml/tst_*.qml`)
 
-A `TestCase` that imports `timeUtils.js` the same way `main.qml` does. Test functions are named
+One `TestCase` per JS file, importing it the same way `main.qml` does.
+CI runs the whole directory, so a new `tst_*.qml` is picked up without touching the workflow. Test functions are named
 `test_*` and use `compare(actual, expected)`. Time is pinned through `fixedNow` (current time rounded
 down to the minute) passed as the `now` argument — the QML engine has no fake timers, so a function
 that reads `new Date()` itself can only be tested relative to the real clock.
@@ -127,6 +129,9 @@ as `locale`, anything that differs between engines.
 
 - `timeUtils.js` changed → a case in **both** `tests/js/timeUtils.test.js` and
   `tests/qml/tst_timeUtils.qml`, plus the export list in the Jest wrapper for a new function.
+- `usage.js` changed → a case in `tests/js/usage.test.js`, and in `tests/qml/tst_usage.qml` for
+  anything that could differ in Qt's engine. Compare fractions with `toBeCloseTo` / `fuzzyCompare`:
+  `81.1 / 100` is not exactly `0.811`.
 - `fetch_usage.py` changed → a `TestMain` case per new output, asserting the exact JSON; a new error
   string also needs its message in the error switch in `package/contents/ui/main.qml`.
 - QML changed → no automated test; check by hand (below) and say so in the report.

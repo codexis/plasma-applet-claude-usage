@@ -9,4 +9,4 @@ test-python:
 	python3 -m unittest discover tests/python
 
 test-qml:
-	qmltestrunner tests/qml/tst_timeUtils.qml
+	qmltestrunner -input tests/qml

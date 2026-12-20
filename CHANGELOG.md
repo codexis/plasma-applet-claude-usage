@@ -1,6 +1,11 @@
 # Changelog
 
 ## [1.0.0-alpha.4] - 2026-09-10
+### Changed
+- **Session and weekly rings** — the arc and its color now follow the API's `utilization_precise`; the number in the ring, the tooltip and the panel still shows `utilization`, the same integer claude.ai shows. Previously the arc used the integer too, and since the API rounds it up (81.1% → 82%), colors switched up to 1% early
+- **Color thresholds** — yellow now starts at 70% instead of 50%, matching the thresholds the API reports in `meter` (70 / 75 / 90)
+- **Token from `config.json`** — the manual-token fallback (`~/.config/claude-usage-widget/config.json`) works again; it had been disabled by mistake
+
 ### Removed
 - **Claude Design ring** — the `seven_day_omelette` window is no longer returned by the Anthropic usage API; the ring, its visibility toggle and its reset-display setting have been removed
 

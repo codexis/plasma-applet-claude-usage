@@ -84,6 +84,7 @@ git diff <SHA>..<HEAD_REF>
 | Changed | Expected test |
 | --- | --- |
 | `package/contents/code/timeUtils.js` | `tests/js/timeUtils.test.js` **and** `tests/qml/tst_timeUtils.qml` |
+| `package/contents/code/usage.js` | `tests/js/usage.test.js` **and** `tests/qml/tst_usage.qml` |
 | `package/contents/code/fetch_usage.py` | `tests/python/test_fetch_usage.py` |
 | `package/contents/ui/*.qml` | no automated test — `не измерялось`, manual check in `plasmoidviewer` |
 | `package/contents/config/*`, `package/metadata.json` | no test — step 6 and step 7 checks, plus a read of the diff |
@@ -96,8 +97,9 @@ git diff <SHA>..<HEAD_REF>
   argument, so anything locale- or format-dependent is only really checked in the QML test.
 - A new error path in `fetch_usage.py` with no `TestMain` case → finding: missing coverage. Every
   error string is a contract with `main.qml` (step 6), so the test pins the exact JSON.
-- New parsing or formatting logic added to `main.qml` instead of `timeUtils.js` → finding: it is
-  untestable where it sits. That is the reason `timeUtils.js` exists.
+- New parsing or formatting logic added to `main.qml` instead of `usage.js` (reading the response)
+  or `timeUtils.js` (time formatting) → finding: it is untestable where it sits. That is the reason
+  those files exist.
 - How to write the tests is `.agents/skills/tests/SKILL.md`; don't restate it here.
 
 ### 3. Run the gates, then look at coverage
@@ -120,7 +122,7 @@ substitute plain `qmltestrunner`: through qtchooser it may be the Qt5 one, which
 unversioned `import QtQuick` with `Library import requires a version` and exits 1 — that is a wrong
 tool, not a failing test. With the Qt6 runner present:
 ```bash
-/usr/lib/qt6/bin/qmltestrunner -input tests/qml/tst_timeUtils.qml
+/usr/lib/qt6/bin/qmltestrunner -input tests/qml
 ```
 
 Traps that make the results lie:
@@ -158,7 +160,8 @@ So this step is a read of the diff against the conventions the code already foll
   fails on every other one → `[HIGH]`.
 - `timeUtils.js` keeps `.pragma library` on its first line (`package/contents/code/timeUtils.js:1`)
   and takes `locale` as a parameter, because `Qt.locale()` is not reachable from a pragma library.
-- New logic in `main.qml` that could be a pure function belongs in `timeUtils.js` (see step 2).
+- New logic in `main.qml` that could be a pure function belongs in `usage.js` or `timeUtils.js`
+  (see step 2).
 
 ### 5. Security (static, diff only)
 

@@ -41,4 +41,4 @@ jobs:
           xvfb
 
     - name: Run QML tests
-      run: xvfb-run -a /usr/lib/qt6/bin/qmltestrunner -import /usr/lib/x86_64-linux-gnu/qt6/qml -input tests/qml/tst_timeUtils.qml
+      run: xvfb-run -a /usr/lib/qt6/bin/qmltestrunner -import /usr/lib/x86_64-linux-gnu/qt6/qml -input tests/qml

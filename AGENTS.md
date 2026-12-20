@@ -32,12 +32,13 @@ package/
   contents/
     code/
       fetch_usage.py       — Python 3 script; fetches usage from Anthropic API, prints JSON to stdout
-      timeUtils.js         — shared JS helpers: time formatting, color calculation
+      timeUtils.js         — shared JS helpers: time formatting
+      usage.js             — parseUsage(): turns fetch_usage.py output into the values the rings show
     config/
       main.xml             — typed settings schema (KConfig XT)
       config.qml           — declares config pages (General, Appearance)
     ui/
-      main.qml             — root PlasmoidItem; all state, timers, data parsing live here
+      main.qml             — root PlasmoidItem; all state and timers; hands the parsed JSON to usage.js
       RingGauge.qml        — reusable Canvas-based animated ring component
       RingConfigSection.qml — reusable settings section: show/hide toggle + display-format radio buttons for one ring
       ThemeAdapter.qml     — resolves colors for Custom Colors vs Follow System Theme; text/subText/error always system, arc colors from plasmoid.configuration in custom mode
@@ -45,7 +46,7 @@ package/
       configAppearance.qml — settings dialog: Appearance tab (theme selector + color pickers for Custom mode)
   metadata.json            — package identity, ID, version, author
 tests/
-  js/                      — Jest unit tests for JS business logic (timeUtils.js)
+  js/                      — Jest unit tests for JS business logic (timeUtils.js, usage.js)
   python/                  — unittest tests for fetch_usage.py
   qml/                     — QtTest/qmltestrunner tests for QML/JS components
 ```
@@ -54,29 +55,73 @@ tests/
 
 1. `main.qml` spawns `fetch_usage.py` via `PlasmaCore.DataSource` (engine: `"executable"`).
 2. The Python script calls `https://api.anthropic.com/api/oauth/usage`. Token lookup order: `~/.claude/.credentials.json` `claudeAiOauth.accessToken` field (Claude Code, read directly, no refresh) → `~/.config/claude-usage-widget/config.json` `oauth_token` field (manual).
-3. On success it prints a JSON object; `main.qml` parses `five_hour`, `seven_day`, and `extra_usage` fields. Example response shape:
+3. On success it prints the API response unchanged. `main.qml` passes the parsed object to `parseUsage()` in `code/usage.js`, which reads only `five_hour`, `seven_day` and `extra_usage` and ignores the rest; an `{"error": …}` object comes back as `{ error }`. Response captured 2026-12-20, on an account with extra usage credits turned off:
 
 ```json
 {
-    "five_hour":          { "utilization": 80.0, "resets_at": "2026-04-23T22:00:00+00:00" },
-    "seven_day":          { "utilization": 9.0,  "resets_at": "2026-04-23T22:00:00+00:00" },
+    "five_hour": {
+        "utilization": 47.0, "utilization_precise": 46.5,
+        "resets_at": "2026-12-20T14:10:00+00:00",
+        "limit_dollars": null, "used_dollars": null, "remaining_dollars": null,
+        "locked_reason": null
+    },
+    "seven_day": {
+        "utilization": 82.0, "utilization_precise": 81.1,
+        "resets_at": "2026-12-24T22:00:00+00:00",
+        "limit_dollars": null, "used_dollars": null, "remaining_dollars": null,
+        "locked_reason": null
+    },
     "seven_day_oauth_apps": null,
-    "seven_day_opus":       null,
-    "seven_day_sonnet":     null,
-    "seven_day_cowork":     null,
-    "iguana_necktie":       null,
-    "omelette_promotional": null,
+    "seven_day_opus": null,
+    "seven_day_sonnet": null,
+    "seven_day_cowork": null,
+    "seven_day_omelette": null,
     "extra_usage": {
-        "is_enabled": true,
-        "monthly_limit": 1700,
-        "used_credits": 877.0,
-        "utilization": 51.59,
-        "currency": "EUR"
-    }
+        "is_enabled": false,
+        "monthly_limit": null, "used_credits": null, "utilization": null,
+        "currency": null, "decimal_places": null,
+        "disabled_reason": null, "user_disabled": true,
+        "spend_limit_reached": false, "credits_can_pay": "no", "credits_ever_enabled": true,
+        "daily": null, "weekly": null
+    },
+    "limits": [
+        { "kind": "session", "group": "session", "percent": 47, "percent_precise": 46.5,
+          "severity": "normal", "resets_at": "2026-12-20T14:10:00+00:00", "scope": null, "is_active": false },
+        { "kind": "weekly_all", "group": "weekly", "percent": 82, "percent_precise": 81.1,
+          "severity": "warning", "resets_at": "2026-12-24T22:00:00+00:00", "scope": null, "is_active": true }
+    ],
+    "meter": { "show_from": 70.0, "warning": 75.0, "critical": 90.0 },
+    "spend": {
+        "used": { "amount_minor": 0, "currency": "USD", "exponent": 2 },
+        "limit": null, "percent": 0, "severity": "normal",
+        "enabled": false, "disabled_reason": null,
+        "cap": null, "balance": null, "auto_reload": null,
+        "disclaimer": "Usage credits cover you when you hit your plan limits. [Learn more](https://support.claude.com/articles/12429409)",
+        "can_purchase_credits": false, "can_toggle": false,
+        "spent": null, "newest_in_app_pack": null
+    },
+    "member_dashboard_available": false,
+    "usage_credits_settings_path": null,
+    "seven_day_breakdown": {
+        "as_of": "2026-12-20T10:16:18.165444+00:00",
+        "window_started_at": "2026-12-17T22:00:00+00:00",
+        "rows": [
+            { "key": "claude_code", "display_name": "Claude Code", "percent": 95, "percent_of_limit": 78 },
+            { "key": "chat",        "display_name": "Chats",       "percent": 5,  "percent_of_limit": 4 },
+            { "key": "cowork",      "display_name": "Cowork",      "percent": 0,  "percent_of_limit": 0 },
+            { "key": "other",       "display_name": "Other",       "percent": 0,  "percent_of_limit": 0 }
+        ]
+    },
+    "weekly_scoped_shares": null
 }
 ```
-4. `main.qml` holds all state (`usage5h`, `usage7d`, `reset5h`, `reset7d`, `usageExtra`, `extraLimit`, `extraUsed`, `extraCurrency`, `extraPresent`, `extraEnabled`) and passes computed props down to `RingGauge` instances.
-   - `extra_usage` is a monthly credits bucket: `monthly_limit` and `used_credits` are in centi-currency (÷100 to get real amount, e.g. `1700` → €17.00). Ring is hidden when `extra_usage === null`; shown gray when `is_enabled === false`.
+
+   Left out above: 23 more top-level keys, all `null` in that response — `tangelo`, `iguana_necktie`, `omelette_promotional`, `nimbus_quill`, `cinder_cove`, `copper_kite`, `brass_thimble`, `harbor_lantern`, `maple_sundial`, `wattle_ember`, `promo_credits`, `amber_ladder`, `granite_teacup`, `amber_cistern`, `amber_cistern_offer`, `juniper_tide`, `cedar_ember`, `starry_waterfall`, `amber_gauge`, `pace`, `indicator`, `message_limit`, `usage_scopes`.
+
+   Present but not used by the widget: `limits` (the same windows as one list, with a server-side `severity`), `meter` (server-side color thresholds; the widget hardcodes the same 70/75/90 in `usageColorThresholds`), `spend` (credits with an explicit `exponent`) and `seven_day_breakdown` (weekly usage per product).
+4. `main.qml` holds all state (`usage5h`, `usage7d`, `percent5h`, `percent7d`, `reset5h`, `reset7d`, `usageExtra`, `extraLimit`, `extraUsed`, `extraCurrency`, `extraPresent`, `extraEnabled`) and passes computed props down to `RingGauge` instances.
+   - Session and weekly: the arc and its color follow `utilization_precise` (`usage5h`/`usage7d`, 0–1); the number in the ring, the tooltip and the panel shows `utilization` (`percent5h`/`percent7d`), the integer claude.ai shows. The API seems to round `utilization` up (`81.1` → `82`). Either field stands in for the other when it is missing or `null`.
+   - `extra_usage` is a monthly credits bucket: `monthly_limit` and `used_credits` are in centi-currency (÷100 to get real amount, e.g. `1700` → €17.00). The widget always divides by 100 and ignores `extra_usage.decimal_places`. Ring is hidden when `extra_usage === null`; shown gray when `is_enabled === false`. With credits off, the amounts, `utilization` and `currency` are all `null`; the code falls back to `0` and an empty currency, so an enabled extra ring reads `0.00 / 0` with no currency symbol.
 5. A `pollTimer` re-fetches every 5 minutes (doubles on HTTP 429, capped at 30 min). A second 1-minute timer increments `_tick` to force reactive re-evaluation of time-remaining labels without a full fetch.
 
 ### Configuration
@@ -94,6 +139,8 @@ tests/
 ### RingGauge
 
 Drawn on a `Canvas` element. Key geometry properties: `startAngle` (–220°, top-left), `sweepTotal` (260°), `strokeW` (8 px). The filled arc length is `sweepTotal * animValue`. Value changes animate via `Behavior on animValue`.
+
+The number in the centre is `percent`, set separately from `value`, and counts up through `animPercent` with the same animation. `centerOverride` replaces it (the extra ring shows an amount instead).
 
 The `resetIn` string property is the only text the gauge displays below the percentage — formatting is entirely the caller's responsibility (`main.qml` switches between `formatTimeLeft` / `formatResetTime` / `formatResetDate`).
 
@@ -125,7 +172,7 @@ python3 -m unittest discover tests/python
 ### QML (QtTest / qmltestrunner)
 
 ```bash
-qmltestrunner tests/qml/tst_timeUtils.qml
+/usr/lib/qt6/bin/qmltestrunner -input tests/qml
 ```
 
 Requires `qt6-declarative-dev` (or equivalent) with `qmltestrunner` available.
