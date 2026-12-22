@@ -16,16 +16,16 @@ PlasmoidItem {
 
     toolTipMainText: i18n("Claude AI Usage")
     toolTipSubText: {
-        if (!root.loaded) return root.errorMsg || i18n("Loading…")
+        if (!root.loaded) return root.computeStatusText() || i18n("Loading…")
+        const session = root.valid5h ? root.percent5h + "%" : "–"
+        const weekly  = root.valid7d ? root.percent7d + "%" : "–"
         const usage = root.extraPresent
-            ? i18n("Session: %1% · Weekly: %2% · Extra usage: %3%",
-                   root.percent5h,
-                   root.percent7d,
+            ? i18n("Session: %1 · Weekly: %2 · Extra usage: %3%",
+                   session,
+                   weekly,
                    Math.round(root.usageExtra * 100))
-            : i18n("Session: %1% · Weekly: %2%",
-                   root.percent5h,
-                   root.percent7d)
-        return root.resetsLeft > 0 ? usage + "\n" + root.computeResetsText() : usage
+            : i18n("Session: %1 · Weekly: %2", session, weekly)
+        return root.stale ? usage + "\n" + root.computeStatusText() : usage
     }
 
     // ── Size ────────────────────────────────────────────────────────────────
@@ -36,14 +36,28 @@ PlasmoidItem {
     Layout.preferredHeight: 300
 
     // ── State ────────────────────────────────────────────────────────────────
-    property real usage5h:  0.0   // 0.0 – 1.0, utilization_precise: arc and color
+    property real usage5h:  0.0   // 0.0 – 1.0: arc and color
     property real usage7d:  0.0
-    property int  percent5h: 0    // utilization: the integer shown, as on claude.ai
+    property bool present5h: false   // the report may lack a window
+    property bool present7d: false
+    property int  percent5h: 0    // the integer shown
     property int  percent7d: 0
     property string reset5h: ""
     property string reset7d: ""
     property string errorMsg: ""
     property bool   loaded:   false
+    property bool   stale:    false   // the last fetch failed, the values are from updatedAt
+    property string updatedAt: ""
+
+    // A stale percentage stops being true once its window has reset.
+    readonly property bool valid5h: {
+        root._tick  // re-evaluates each minute
+        return root.loaded && root.present5h && !(root.stale && Usage.hasReset(root.reset5h))
+    }
+    readonly property bool valid7d: {
+        root._tick
+        return root.loaded && root.present7d && !(root.stale && Usage.hasReset(root.reset7d))
+    }
 
     property bool   extraPresent:  false
     property bool   extraEnabled:  false
@@ -52,9 +66,6 @@ PlasmoidItem {
     property real   extraUsed:     0.0
     property string extraCurrency: ""
 
-    property int    resetsLeft:   0    // limit resets available to use
-    property string resetsEndsAt: ""   // when the first of them expires
-
     readonly property int kPollBase:     300000   // 5 min
     readonly property int kPollMax:     1800000   // 30 min
     readonly property int kTickInterval:  60000   // 1 min
@@ -62,7 +73,7 @@ PlasmoidItem {
     property int  _pollInterval: kPollBase
     property int  _tick: 0               // cycles 0–1439, triggers time-label re-eval each minute
     property bool _fetching: false       // guard against concurrent fetches
-    property int  _rateLimitRetry: 0     // minutes until next retry after 429
+    property int  _retryIn: 0            // minutes until the next poll after a transient error
 
     readonly property var usageColorThresholds: ({
         green: 0.7,
@@ -133,11 +144,48 @@ PlasmoidItem {
             : TimeUtils.formatResetDate(root.reset7d, locale)
     }
 
-    function computeResetsText() {
-        const count = i18n("Limit resets available: %1", root.resetsLeft)
-        return root.resetsEndsAt
-            ? i18n("%1 · until %2", count, TimeUtils.formatResetDate(root.resetsEndsAt, Qt.locale()))
-            : count
+    function computeErrorText() {
+        switch (root.errorMsg) {
+            case "":            return ""
+            case "no_cli":      return i18n("⚠  Claude Code not found — install it to see your usage")
+            case "no_report":   return i18n("⚠  No subscription limits — run “claude auth login” or update Claude Code")
+            case "unavailable": return i18n("⚠  Usage data unavailable — retry in %1 min", root._retryIn)
+            case "timeout":     return i18n("⚠  Claude Code timed out — retry in %1 min", root._retryIn)
+            case "cli_error":   return i18n("⚠  Claude Code failed — retry in %1 min", root._retryIn)
+            default:            return i18n("⚠  %1", root.errorMsg)
+        }
+    }
+
+    function computeStatusText() {
+        const text = computeErrorText()
+        return root.stale
+            ? i18n("%1 · data from %2", text, TimeUtils.formatResetTime(root.updatedAt, Qt.locale()))
+            : text
+    }
+
+    function applyError(code) {
+        root.errorMsg = code
+        if (Usage.isTransient(code)) {
+            // back off: double the interval, cap at 30 min; keep the last values
+            root._pollInterval = Math.min(root._pollInterval * 2, root.kPollMax)
+            pollTimer.restart()
+            root._retryIn = Math.round(root._pollInterval / 60000)
+            root.stale    = root.loaded
+        } else {
+            root.loaded = false
+            root.stale  = false
+        }
+    }
+
+    function applyWindows(session, weekly) {
+        root.present5h = session !== null
+        root.usage5h   = session ? session.value    : 0
+        root.percent5h = session ? session.percent  : 0
+        root.reset5h   = session ? session.resetsAt : ""
+        root.present7d = weekly !== null
+        root.usage7d   = weekly ? weekly.value    : 0
+        root.percent7d = weekly ? weekly.percent  : 0
+        root.reset7d   = weekly ? weekly.resetsAt : ""
     }
 
     // ── DataSource — runs Python script via shell ─────────────────────────────
@@ -153,23 +201,10 @@ PlasmoidItem {
             if (!out) return
             try {
                 const r = Usage.parseUsage(JSON.parse(out))
-                if (r.error === "http_429") {
-                    // back off: double the interval, cap at 30 min
-                    root._pollInterval = Math.min(root._pollInterval * 2, root.kPollMax)
-                    pollTimer.restart()
-                    root._rateLimitRetry = Math.round(root._pollInterval / 60000)
-                    root.errorMsg = "rate_limit"
-                    root.loaded   = false
-                } else if (r.error) {
-                    root.errorMsg = r.error
-                    root.loaded   = false
+                if (r.error) {
+                    applyError(r.error)
                 } else {
-                    root.usage5h   = r.session.value
-                    root.usage7d   = r.weekly.value
-                    root.percent5h = r.session.percent
-                    root.percent7d = r.weekly.percent
-                    root.reset5h   = r.session.resetsAt
-                    root.reset7d   = r.weekly.resetsAt
+                    applyWindows(r.session, r.weekly)
                     if (r.extra !== null) {
                         root.extraPresent  = true
                         root.extraEnabled  = r.extra.enabled
@@ -180,16 +215,15 @@ PlasmoidItem {
                     } else {
                         root.extraPresent = false
                     }
-                    root.resetsLeft   = r.resets ? r.resets.left : 0
-                    root.resetsEndsAt = r.resets ? r.resets.endsAt : ""
-                    root.errorMsg     = ""
-                    root.loaded       = true
+                    root.errorMsg  = ""
+                    root.stale     = false
+                    root.updatedAt = new Date().toISOString()
+                    root.loaded    = true
                     root._pollInterval = root.kPollBase
                     pollTimer.restart()
                 }
             } catch(e) {
-                root.errorMsg = "parse error"
-                root.loaded   = false
+                applyError("parse error")
             }
         }
     }
@@ -218,7 +252,7 @@ PlasmoidItem {
         running:  true
         onTriggered: {
             root._tick = (root._tick + 1) % 1440
-            if (root._rateLimitRetry > 0) root._rateLimitRetry -= 1
+            if (root._retryIn > 0) root._retryIn -= 1
         }
     }
 
@@ -243,7 +277,7 @@ PlasmoidItem {
                 spacing: Kirigami.Units.smallSpacing
 
                 Rectangle {
-                    color: root.loaded ? themeAdapter.green : themeAdapter.subText
+                    color: root.loaded && !root.stale ? themeAdapter.green : themeAdapter.subText
                     Behavior on color { ColorAnimation { duration: 600 } }
                     width: Kirigami.Units.smallSpacing; height: Kirigami.Units.smallSpacing; radius: width / 2
                 }
@@ -272,7 +306,7 @@ PlasmoidItem {
 
                 RingGauge {
                     accent: root.colorFor(root.usage5h)
-                    errMode:  !root.loaded
+                    errMode:  !root.valid5h
                     label:    i18n("Session")
                     Layout.fillHeight: true
                     Layout.fillWidth:  true
@@ -294,7 +328,7 @@ PlasmoidItem {
 
                 RingGauge {
                     accent:    root.colorFor(root.usage7d)
-                    errMode:   !root.loaded
+                    errMode:   !root.valid7d
                     label:     i18n("Weekly")
                     Layout.fillHeight: true
                     Layout.fillWidth: true
@@ -332,34 +366,13 @@ PlasmoidItem {
                 }
             }
 
-            // ── Limit resets ─────────────────────────────────────────────────
-            PlasmaComponents3.Label {
-                color: themeAdapter.subText
-                font.pixelSize: Kirigami.Theme.smallFont.pixelSize
-                font.family: themeAdapter.monoFamily
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.computeResetsText()
-                visible: root.loaded && root.resetsLeft > 0
-                wrapMode: Text.Wrap
-            }
-
             // ── Error / status strip ─────────────────────────────────────────
             PlasmaComponents3.Label {
                 color: themeAdapter.error
                 font.pixelSize: Kirigami.Theme.smallFont.pixelSize
                 font.family: themeAdapter.monoFamily
                 Layout.fillWidth: true
-                text: {
-                    switch (root.errorMsg) {
-                        case "no_token":   return i18n("⚠  No token — install Claude Code or add token to config file")
-                        case "no network": return i18n("⚠  No network connection")
-                        case "timeout":    return i18n("⚠  Request timed out")
-                        case "auth_error": return i18n("⚠  Token invalid or expired — re-login to Claude Code")
-                        case "rate_limit": return i18n("⚠  Rate limited — retry in %1 min", root._rateLimitRetry)
-                        default:           return i18n("⚠  %1", root.errorMsg)
-                    }
-                }
+                text: root.computeStatusText()
                 visible: root.errorMsg !== ""
                 wrapMode: Text.Wrap
             }
@@ -374,11 +387,11 @@ PlasmoidItem {
         }
         PlasmaComponents3.Label {
             anchors.centerIn: parent
-            color: root.loaded ? root.colorFor(root.usage5h) : themeAdapter.subText
+            color: root.valid5h && !root.stale ? root.colorFor(root.usage5h) : themeAdapter.subText
             font.pixelSize: Kirigami.Theme.smallFont.pixelSize
             font.weight: Font.Bold
             font.family: themeAdapter.monoFamily
-            text: root.loaded ? root.percent5h + "%" : "…"
+            text: root.valid5h ? root.percent5h + "%" : "…"
         }
     }
 }

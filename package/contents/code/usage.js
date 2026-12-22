@@ -3,27 +3,20 @@
 // Turns the JSON object printed by fetch_usage.py into the values main.qml shows.
 // No Qt objects here, so Jest and qmltestrunner both load this file.
 
-function _number(v) {
-    return typeof v === "number" && isFinite(v) ? v : null
-}
-
-function _firstNumber(a, b) {
-    const x = _number(a)
-    if (x !== null) return x
-    const y = _number(b)
-    return y !== null ? y : 0
-}
-
-// A usage window (five_hour, seven_day). The arc and its color follow
-// utilization_precise; the number shows utilization, the integer claude.ai shows.
-// Each falls back to the other field when its own is missing or null.
-function _window(w) {
-    if (!w) return { value: 0, percent: 0, resetsAt: "" }
-    return {
-        value:    _firstNumber(w.utilization_precise, w.utilization) / 100,
-        percent:  Math.round(_firstNumber(w.utilization, w.utilization_precise)),
-        resetsAt: w.resets_at || ""
+// The row of usage_report.rate_limits.limits with this kind, or null when the
+// server sent none or its percent is not a number: a missing window is unknown, not 0%.
+function _window(limits, kind) {
+    for (let i = 0; i < limits.length; i++) {
+        const row = limits[i]
+        if (!row || row.kind !== kind) continue
+        if (typeof row.percent !== "number" || !isFinite(row.percent)) return null
+        return {
+            value:    row.percent / 100,
+            percent:  Math.round(row.percent),
+            resetsAt: row.resets_at || ""
+        }
     }
+    return null
 }
 
 // extra_usage amounts are in minor units: monthly_limit 1700 means 17.00.
@@ -38,35 +31,29 @@ function _extra(ex) {
     }
 }
 
-// cedar_ember.grants are the limit resets the account holds. Returns how many
-// are left and when the first of them expires, or null when there are none.
-function _resets(ce) {
-    const grants = ce && ce.grants || []
-    let left = 0
-    let endsAt = ""
-    for (let i = 0; i < grants.length; i++) {
-        const g = grants[i]
-        const n = _number(g.resets_left)
-        if (g.paused || n === null || n <= 0) continue
-        left += n
-        if (g.ends_at && (!endsAt || new Date(g.ends_at) < new Date(endsAt))) endsAt = g.ends_at
-    }
-    return left > 0 ? { left: left, endsAt: endsAt } : null
-}
-
 // Returns { error } when the script reported an error or printed something
-// that is not an object, otherwise { error: "", session, weekly, extra, resets }.
-// session / weekly: { value: 0–1 for the arc and color, percent: integer label, resetsAt: ISO or "" }.
-// extra: null when the response has no extra_usage, else { enabled, value, limit, used, currency }.
-// resets: null when no limit reset is available, else { left, endsAt: ISO or "" }.
+// without a list of limits, otherwise { error: "", session, weekly, extra }.
+// session / weekly: null when the window is absent, else
+//   { value: 0–1 for the arc and color, percent: integer label, resetsAt: ISO or "" }.
+// extra: null when the report has no extra_usage, else { enabled, value, limit, used, currency }.
 function parseUsage(obj) {
     if (obj === null || typeof obj !== "object") return { error: "parse error" }
     if (obj.error) return { error: String(obj.error) }
+    if (!Array.isArray(obj.limits)) return { error: "parse error" }
     return {
         error:   "",
-        session: _window(obj.five_hour),
-        weekly:  _window(obj.seven_day),
-        extra:   _extra(obj.extra_usage),
-        resets:  _resets(obj.cedar_ember)
+        session: _window(obj.limits, "session"),
+        weekly:  _window(obj.limits, "weekly_all"),
+        extra:   _extra(obj.extra_usage)
     }
+}
+
+// Errors that may pass by themselves: poll less often and keep the last values.
+function isTransient(error) {
+    return error === "unavailable" || error === "timeout" || error === "cli_error"
+}
+
+// True when the window has already reset, so a percentage read before that is no longer valid.
+function hasReset(resetsAt, now) {
+    return !!resetsAt && new Date(resetsAt) <= (now || new Date())
 }

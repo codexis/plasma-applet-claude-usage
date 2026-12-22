@@ -1,0 +1,39 @@
+{
+  "session": {
+    "total_cost_usd": 0,
+    "total_api_duration_ms": 0,
+    "total_duration_ms": 657,
+    "total_lines_added": 0,
+    "total_lines_removed": 0,
+    "model_usage": {}
+  },
+  "rate_limits": {
+    "limits": [
+      {
+        "kind": "session",
+        "group": "session",
+        "percent": 39,
+        "resets_at": "2026-12-22T13:20:00+00:00",
+        "scope": null,
+        "severity": "normal",
+        "is_active": true
+      },
+      {
+        "kind": "weekly_all",
+        "group": "weekly",
+        "percent": 6,
+        "resets_at": "2026-12-24T22:00:00+00:00",
+        "scope": null,
+        "severity": "normal",
+        "is_active": false
+      }
+    ],
+    "extra_usage": {
+      "is_enabled": false,
+      "monthly_limit": null,
+      "used_credits": null,
+      "utilization": null,
+      "currency": null
+    }
+  }
+}

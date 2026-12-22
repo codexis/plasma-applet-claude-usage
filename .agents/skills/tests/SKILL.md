@@ -19,7 +19,7 @@ Three suites, one per runtime, all in CI (`.github/workflows/tests.yml`):
 
 No suite loads `main.qml`, `RingGauge.qml`, the config pages or `ThemeAdapter.qml` — they import
 Plasma modules that only exist inside a Plasma shell. Logic that needs a test belongs in
-`timeUtils.js` (time formatting), `usage.js` (reading the API response) — pure functions, both
+`timeUtils.js` (time formatting), `usage.js` (reading the usage report) — pure functions, both
 engines — or `fetch_usage.py`, not in QML.
 
 ## Commands
@@ -27,7 +27,7 @@ engines — or `fetch_usage.py`, not in QML.
 | Command | What it does |
 | --- | --- |
 | `python3 -m unittest discover tests/python` | all Python tests |
-| `python3 -m unittest discover tests/python -k token` | Python tests whose name matches |
+| `python3 -m unittest discover tests/python -k timeout` | Python tests whose name matches |
 | `npm test` | all Jest tests (`jest`, from `package.json`) |
 | `npx jest -t formatResetTime` | Jest tests whose name matches |
 | `/usr/lib/qt6/bin/qmltestrunner -input tests/qml` | all QML tests (`tst_*.qml`), Qt6 runner, as in CI |
@@ -60,18 +60,14 @@ The test adds `package/contents/code` to `sys.path` and imports `fetch_usage` as
 constants are computed at import time, so patch the constant, not what it was computed from:
 
 ```python
-@patch('fetch_usage.CREDENTIALS_FILE')
-@patch('fetch_usage.CONFIG_FILE')
-def test_load_token_from_credentials(self, mock_config, mock_credentials):
-    mock_credentials.exists.return_value = True
-    mock_credentials.read_text.return_value = json.dumps(
-        {"claudeAiOauth": {"accessToken": " test_token_1 "}}
-    )
-    self.assertEqual(fetch_usage.load_token(), "test_token_1")
+@patch('shutil.which', return_value=None)
+def test_fallback_when_not_on_path(self, _):
+    with patch('fetch_usage.CLI_FALLBACKS', [Path("/nonexistent/claude")]):
+        self.assertIsNone(fetch_usage.find_cli())
 ```
 
 **Always patch `MOCK_RESPONSE` when calling `main()`.** In a checkout, `fetch_usage.py` finds `.git`
-above itself and serves `dev/mock/response.json` instead of calling the API. `TestMain` is decorated
+above itself and serves `dev/mock/response.json` instead of running `claude`. `TestMain` is decorated
 `@patch('fetch_usage.MOCK_RESPONSE', None)` at class level; a new class that calls `main()` without
 it tests the mock file, not the code.
 
@@ -79,21 +75,15 @@ it tests the mock file, not the code.
 value — so the test asserts the exact string, not "something was printed":
 
 ```python
-@patch('fetch_usage.load_token', return_value="token")
-@patch('fetch_usage.fetch_usage')
+@patch('fetch_usage.find_cli', return_value=None)
 @patch('builtins.print')
-def test_main_http_500(self, mock_print, mock_fetch, mock_load):
-    mock_fetch.side_effect = urllib.error.HTTPError("url", 500, "Internal Server Error", {}, None)
+def test_main_no_cli(self, mock_print, _):
     fetch_usage.main()
-    mock_print.assert_called_once_with(json.dumps({"error": "http_500"}))
+    mock_print.assert_called_once_with(json.dumps({"error": "no_cli"}))
 ```
 
-Network errors are simulated at the level `urlopen` raises them: `urllib.error.URLError(socket.gaierror())`
-for no network, `URLError(socket.timeout(...))` and a bare `TimeoutError()` for the two timeout
-paths. For `fetch_usage()` itself, patch `urllib.request.urlopen` and give the mock an `__enter__`
-that returns it (the code uses `with urlopen(...) as resp`).
-
-`HTTPError(..., None)` emits a `ResourceWarning` on cleanup — noise, not a failure.
+`parse_stream()` is tested on text built with `stream(...)`. `TestRunCli` starts a stand-in shell script
+as a real process: arguments, environment, exit code and the timeout are checked there, not mocked.
 
 ## JS (`tests/js/*.test.js`)
 
@@ -140,20 +130,20 @@ as `locale`, anything that differs between engines.
 
 - **The widget itself** (`main.qml`, rings, config pages, theme). Check by hand:
   `plasmoidviewer -a ./package` runs it from the checkout without installing. From the checkout the
-  script serves `dev/mock/response.json`, so editing the mock reaches states the real API rarely
-  gives (`{"error": "http_429"}`, `"extra_usage": null`, `is_enabled: false`); restore it afterwards.
+  script serves `dev/mock/response.json`, so editing the mock reaches states the real report rarely
+  gives (`{"error": "unavailable"}`, `"extra_usage": null`, `is_enabled: false`); restore it afterwards.
   Look at both a light and a dark Plasma theme and at Custom Colors. **Don't run `install.sh` to
   test** — it reinstalls the widget and restarts the user's `plasmashell`; that is the user's call.
-- **The real API.** Tests never hit the network; the response shape is in `docs/usage-response.json`
-  and mirrored in `dev/mock/response.json`. Whether Anthropic still returns those fields is not
-  something a test here can know.
+- **The real `claude`.** Tests never run it; the report's shape is in `docs/usage-report.json`, and
+  `dev/mock/response.json` holds what the script prints (`rate_limits` or an `error`). Whether the
+  installed Claude Code still returns those fields is not something a test here can know.
 
 In a report, name these as not verified rather than implying the suites cover them.
 
 ## Mutation check
 
-To prove a test guards something: break the code it claims to cover (for example change `"auth_error"`
-to `"auth"` in `fetch_usage.py`, or `" min"` to `"m"` in `timeUtils.js`), run the suite, confirm the
+To prove a test guards something: break the code it claims to cover (for example change `"no_report"`
+to `"none"` in `fetch_usage.py`, or `" min"` to `"m"` in `timeUtils.js`), run the suite, confirm the
 expected tests fail, then restore with `git checkout -- <path>` and check `git status` is clean. A
 test that stays green when its subject is broken asserts nothing.
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-alpha.6] - 2026-12-22
+### Changed
+- **Usage now comes from Claude Code** — the widget runs Claude Code's built-in `/usage` command instead of calling the Anthropic API with your token. It no longer reads `~/.claude/.credentials.json`. Claude Code must be installed and signed in with a Claude subscription
+- **When an update fails** — the last values stay on screen with the time they were read, instead of dashes; a window that has reset since then shows a dash
+- **Back-off** — polling slows down (up to 30 min) on any temporary failure, not only on rate limits: Claude Code doesn't say which one it was
+- **Session and weekly rings** — the arc and its color follow the same percentage as the number again: Claude Code's report has no `utilization_precise`
+- **Missing window** — a window absent from the report shows a dash instead of 0%
+
+### Removed
+- **Manual token** — `~/.config/claude-usage-widget/config.json` is no longer read; you can delete it
+- **Limit resets** — Claude Code's report doesn't include them
+
+---
+
 ## [1.0.0-alpha.5] - 2026-12-22
 ### Added
 - **Limit resets** — when the account has a usage limit reset available, the widget and its tooltip show how many are left and until when the first one can be used. To get this from the API, the widget now identifies itself as Claude Code in its `User-Agent`

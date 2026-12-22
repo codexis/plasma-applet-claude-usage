@@ -20,7 +20,7 @@ A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular 
 - **Per-ring visibility** — each ring can be independently shown or hidden from the General settings
 - **Dynamic colors** — green → yellow → orange → red based on utilization
 - **Customizable Appearance** — **Follow System Theme** (default) or **Custom Colors** with per-threshold color pickers; text colors always follow the system theme
-- **Automatic polling** — updates every **5 minutes** with automatic back-off on rate limits
+- **Automatic polling** — updates every **5 minutes**, less often while usage data is unavailable; until then the last values stay on screen with the time they were read
 
 ## Requirements
 
@@ -28,7 +28,7 @@ A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular 
 - Python 3
 - `kpackagetool6`
 - `plasma5support` QML module (`org.kde.plasma.plasma5support`)
-- A Claude account (Claude Code CLI or manual OAuth token)
+- [Claude Code](https://code.claude.com/docs) (tested with 2.1.355), signed in with a Claude subscription
 
 ## Installation
 
@@ -60,23 +60,17 @@ The old installation is removed and replaced cleanly on every run.
 
 ## Authentication
 
-### Automatic (Claude Code)
-
-If Claude Code is installed, the widget reads the access token directly from `~/.claude/.credentials.json` — no setup needed. When the token expires, run `claude` to trigger a re-login and the credentials file will be updated automatically.
-
-### Manual token
-
-If you don't use Claude Code, create the config file:
+The widget has no login of its own. It runs Claude Code's built-in `/usage` command and shows the limits from its report, so it needs Claude Code signed in with a Claude subscription:
 
 ```bash
-mkdir -p ~/.config/claude-usage-widget
-cat > ~/.config/claude-usage-widget/config.json << 'EOF'
-{
-  "oauth_token": "YOUR_TOKEN_HERE"
-}
-EOF
-chmod 600 ~/.config/claude-usage-widget/config.json
+claude auth login
 ```
+
+- The widget doesn't read, store or send your token: Claude Code does the sign-in and the request.
+- `/usage` doesn't call a model, so polling doesn't use up your limits.
+- An API key or a `claude setup-token` token is not enough: they have no access to subscription limits.
+
+If the widget says that Claude Code is not found, check that `claude` is on the `PATH` of your desktop session or installed as `~/.local/bin/claude`.
 
 ## Uninstalling
 

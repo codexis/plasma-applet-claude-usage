@@ -132,9 +132,8 @@ don't do it silently — the user may prefer you read it all.
 
 This is the step that separates a useful review from a plausible one.
 
-- **A comment in the code is a claim to check, not a fact to repeat.** If a comment says the token
-  falls back to the config file, open `load_token` and see whether that branch is live code or
-  commented out. Comments and docs drift; reviews that inherit their errors are worse than no review.
+- **A comment in the code is a claim to check, not a fact to repeat.** If a comment says the
+  script tries another path for `claude`, open `find_cli` and see whether that branch is live code. Comments and docs drift; reviews that inherit their errors are worse than no review.
 - **Your own documents carry no authority.** Previous reviews in `life-docs/reviews/`, a plan file
   and your earlier status lines are things you wrote, not things the repository guarantees. Check
   them against the code the same way you would check a stranger's comment. `AGENTS.md` is in the
@@ -142,15 +141,16 @@ This is the step that separates a useful review from a plausible one.
 - **Count instead of estimating.** "~700 characters", "30+ call sites" — either compute it or drop
   the number.
 - **Trace the guard.** Before claiming blast radius, find what gates the path:
-  - `_fetching` in `doFetch` (`package/contents/ui/main.qml:182`) — a second fetch while one is in
+  - `_fetching` in `doFetch` (`package/contents/ui/main.qml:231`) — a second fetch while one is in
     flight is dropped, and `onNewData` is the only place that clears it;
-  - the `obj.error` branches in `onNewData`: `http_429` doubles the poll interval up to `kPollMax`,
-    any other error just sets `errorMsg`;
+  - `applyError`: a transient code (`isTransient()` in `usage.js`) doubles the poll interval up to
+    `kPollMax` and keeps the last values as `stale`, any other error clears them;
   - `extra_usage === null`/`undefined` hides the third ring, `is_enabled === false` greys it;
-  - `errMode: !root.loaded` on every `RingGauge` — what the user sees while there is no data;
-  - `MOCK_RESPONSE` in `main()` (`package/contents/code/fetch_usage.py:77`) — only when the script
+  - `errMode` on every `RingGauge` (`!root.valid5h`, `!root.valid7d`, `!root.loaded`) — what the user
+    sees while there is no data;
+  - `MOCK_RESPONSE` in `main()` (`package/contents/code/fetch_usage.py:148`) — only when the script
     sits under a `.git` checkout, so it never fires in an installed widget;
-  - the order in `load_token` — what is live, what is commented out.
+  - the order in `find_cli` — `PATH` first, then the fallbacks.
 
   Scope claims collapse under this check more often than they survive.
 - **Prove a coverage claim by mutation, not by reading.** "Nothing tests this" is a hypothesis.
@@ -169,7 +169,7 @@ This is the step that separates a useful review from a plausible one.
   delete it, then check `git status` is clean again. For UI behaviour, `plasmoidviewer -a ./package`
   runs the widget from the checkout without installing it. Loaded from there, the script sits under
   `.git` and serves `dev/mock/response.json` — confirm it by the mock's numbers on screen — so you
-  can edit the mock to reach a state (an `{"error": "http_429"}`, extra usage disabled, `null`
+  can edit the mock to reach a state (an `{"error": "unavailable"}`, extra usage disabled, `null`
   fields). Restore the mock afterwards. Never run `install.sh` for this: it restarts the user's
   `plasmashell`.
 - **Re-measure when the user contradicts you.** They know the environment — their Plasma version,

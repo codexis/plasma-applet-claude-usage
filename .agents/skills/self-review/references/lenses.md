@@ -58,15 +58,16 @@ job and already ran in step 2. What follows is the judgment it cannot make.
   warning written to stdout instead of stderr, or a traceback on an unhandled path turns into
   "parse error" in the widget. Every new path ends in exactly one `print(json.dumps(...))`.
 - **Error strings are an API.** The widget switches on them and shows unknown ones verbatim — so a new
-  error string is user-visible text that is not translated, and must not carry the token or a raw
-  response body.
+  error string is user-visible text that is not translated, and must not carry credentials or a raw
+  event from `claude`.
 - **The mock is development-only.** `MOCK_RESPONSE` is set only when a `.git` directory is above the
   script. A change that widens that condition, or reads the mock from somewhere an installed widget
   can reach, ships fake data to users.
-- **Token handling.** Read-only on `~/.claude/.credentials.json`; no refresh, no write, no copy.
-  The commented-out config-file fallback (`package/contents/code/fetch_usage.py:51-58`) is dead code:
-  a branch that revives or removes it changes the documented lookup order in `AGENTS.md` and the
-  "No token" hint in `main.qml`.
+- **No credentials.** The script reads no token and calls no API; Claude Code does both. A branch that
+  brings either back reverses a decision documented in `AGENTS.md`.
+- **Success proves nothing.** `claude -p /usage` exits with 0 and `is_error: false` when logged out or
+  offline. The error code comes from what is missing in the report, so a new check belongs in
+  `parse_stream`, with a test for the shape it covers.
 
 ## `timeUtils.js`
 
@@ -105,7 +106,7 @@ job and already ran in step 2. What follows is the judgment it cannot make.
 - **The test asserts something.** A Python test that patches `print` and never checks its argument,
   or a Jest test whose regex accepts any output (`/Apr/.test(result) || result.includes('4/20')` is
   already permissive), passes while the behaviour is wrong. Name those false greens.
-- **Patching the right name.** `@patch('fetch_usage.CREDENTIALS_FILE')` patches the module constant;
+- **Patching the right name.** `@patch('fetch_usage.CLI_FALLBACKS', …)` patches the module constant;
   patching `pathlib.Path.home` after import does nothing, because the constant was computed at import
   time.
 - **The mock file in tests.** `TestMain` patches `MOCK_RESPONSE` to `None` at class level; a new test

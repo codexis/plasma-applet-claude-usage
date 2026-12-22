@@ -6,74 +6,59 @@ import "../../package/contents/code/usage.js" as Usage
 TestCase {
     name: "UsageTests"
 
-    readonly property var current: ({
-        five_hour: { utilization: 47.0, utilization_precise: 46.5, resets_at: "2026-12-20T14:10:00+00:00" },
-        seven_day: { utilization: 82.0, utilization_precise: 81.1, resets_at: "2026-12-24T22:00:00+00:00" },
-        extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: null, currency: null }
-    })
-
-    readonly property var older: ({
-        five_hour: { utilization: 80.0, resets_at: "2026-04-23T22:00:00+00:00" },
-        seven_day: { utilization: 9.0, resets_at: "2026-04-23T22:00:00+00:00" },
+    readonly property var report: ({
+        limits: [
+            { kind: "weekly_scoped", percent: 90, resets_at: null },
+            { kind: "weekly_all", percent: 81.1, resets_at: "2026-12-24T22:00:00+00:00" },
+            { kind: "session", percent: 38, resets_at: "2026-12-22T13:20:00+00:00" }
+        ],
         extra_usage: { is_enabled: true, monthly_limit: 1700, used_credits: 877.0, utilization: 51.59, currency: "EUR" }
     })
 
     function test_error_passthrough() {
-        compare(Usage.parseUsage({ error: "http_429" }).error, "http_429")
+        compare(Usage.parseUsage({ error: "unavailable" }).error, "unavailable")
     }
 
-    function test_not_an_object() {
+    function test_no_limits() {
         compare(Usage.parseUsage(null).error, "parse error")
+        compare(Usage.parseUsage({ limits: null }).error, "parse error")
     }
 
-    function test_precise_for_arc_integer_for_label() {
-        var r = Usage.parseUsage(current)
+    // main.qml passes the result of JSON.parse, so the array check must hold for it too.
+    function test_windows_by_kind() {
+        var r = Usage.parseUsage(JSON.parse(JSON.stringify(report)))
         compare(r.error, "")
-        fuzzyCompare(r.session.value, 0.465, 1e-9)
-        compare(r.session.percent, 47)
+        fuzzyCompare(r.session.value, 0.38, 1e-9)
+        compare(r.session.percent, 38)
+        compare(r.session.resetsAt, "2026-12-22T13:20:00+00:00")
         fuzzyCompare(r.weekly.value, 0.811, 1e-9)
-        compare(r.weekly.percent, 82)
-        compare(r.session.resetsAt, "2026-12-20T14:10:00+00:00")
-    }
-
-    function test_without_precise() {
-        var r = Usage.parseUsage(older)
-        fuzzyCompare(r.session.value, 0.8, 1e-9)
-        compare(r.session.percent, 80)
+        compare(r.weekly.percent, 81)
     }
 
     function test_missing_window() {
-        var r = Usage.parseUsage({ five_hour: null })
-        compare(r.session.value, 0)
-        compare(r.session.percent, 0)
-        compare(r.session.resetsAt, "")
+        var r = Usage.parseUsage({ limits: [] })
+        compare(r.session, null)
+        compare(r.weekly, null)
+        compare(r.extra, null)
     }
 
-    function test_extra_enabled() {
-        var r = Usage.parseUsage(older)
+    function test_extra() {
+        var r = Usage.parseUsage(report)
         compare(r.extra.enabled, true)
         fuzzyCompare(r.extra.limit, 17.0, 1e-9)
         fuzzyCompare(r.extra.used, 8.77, 1e-9)
         compare(r.extra.currency, "EUR")
     }
 
-    function test_extra_disabled() {
-        var r = Usage.parseUsage(current)
-        compare(r.extra.enabled, false)
-        compare(r.extra.limit, 0)
-        compare(r.extra.currency, "")
+    function test_has_reset() {
+        var now = new Date("2026-12-22T13:20:00Z")
+        compare(Usage.hasReset("2026-12-22T14:20:00+01:00", now), true)
+        compare(Usage.hasReset("2026-12-22T13:20:01+00:00", now), false)
+        compare(Usage.hasReset("", now), false)
     }
 
-    function test_resets() {
-        var r = Usage.parseUsage({ cedar_ember: { grants: [
-            { resets_left: 1, paused: false, ends_at: "2026-12-25T07:59:00+00:00" }
-        ] } })
-        compare(r.resets.left, 1)
-        compare(r.resets.endsAt, "2026-12-25T07:59:00+00:00")
-        compare(Usage.parseUsage(current).resets, null)
-    }
-
-    function test_extra_absent() {
-        compare(Usage.parseUsage({ five_hour: older.five_hour }).extra, null)
+    function test_is_transient() {
+        compare(Usage.isTransient("unavailable"), true)
+        compare(Usage.isTransient("no_report"), false)
     }
 }

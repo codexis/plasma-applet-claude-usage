@@ -31,7 +31,7 @@ This is a **KDE Plasma 6 plasmoid** (package ID `io.github.codexis.claudeusage`)
 package/
   contents/
     code/
-      fetch_usage.py       — Python 3 script; fetches usage from Anthropic API, prints JSON to stdout
+      fetch_usage.py       — Python 3 script; runs `claude -p /usage`, prints the limits from its report as JSON to stdout
       timeUtils.js         — shared JS helpers: time formatting
       usage.js             — parseUsage(): turns fetch_usage.py output into the values the rings show
     config/
@@ -46,7 +46,7 @@ package/
       configAppearance.qml — settings dialog: Appearance tab (theme selector + color pickers for Custom mode)
   metadata.json            — package identity, ID, version, author
 docs/
-  usage-response.json      — captured API response, the reference for its shape
+  usage-report.json        — captured `usage_report` of `/usage`, the reference for its shape
 tests/
   js/                      — Jest unit tests for JS business logic (timeUtils.js, usage.js)
   python/                  — unittest tests for fetch_usage.py
@@ -56,17 +56,24 @@ tests/
 ### Data flow
 
 1. `main.qml` spawns `fetch_usage.py` via `PlasmaCore.DataSource` (engine: `"executable"`).
-2. The Python script calls `https://api.anthropic.com/api/oauth/usage?cedar_ember=1` with a Claude Code `User-Agent` (the server returns limit resets only to Claude Code). Token lookup order: `~/.claude/.credentials.json` `claudeAiOauth.accessToken` field (Claude Code, read directly, no refresh) → `~/.config/claude-usage-widget/config.json` `oauth_token` field (manual).
-3. On success it prints the API response unchanged. `main.qml` passes the parsed object to `parseUsage()` in `code/usage.js`, which reads only `five_hour`, `seven_day`, `extra_usage` and `cedar_ember.grants` (`resets_left`, `paused`, `ends_at`) and ignores the rest; an `{"error": …}` object comes back as `{ error }`.
-   A captured response is in `docs/usage-response.json`: taken 2026-12-20 on an account with extra usage credits off, `cedar_ember` added (trimmed) on 2026-12-22. Read it when changing how the response is parsed.
+2. The Python script runs Claude Code: `claude -p "/usage" --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --setting-sources= --tools=`. It never reads credentials and never calls the API itself, not even as a fallback.
+   - The prompt is exactly `/usage`: it runs locally, without a model. Any other text would be sent to one.
+   - `--setting-sources=`, `--strict-mcp-config` and `--tools=` keep the user's hooks and MCP servers out of every poll. `--bare` can't replace them: it ignores the claude.ai login.
+   - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are dropped for the child process: they override the subscription login.
+   - `claude` is looked up on `PATH`, then in `~/.local/bin` and `~/.claude/local`. A run is killed after 30 s together with its children.
+3. On success it prints `usage_report.rate_limits` unchanged. `main.qml` passes the parsed object to `parseUsage()` in `code/usage.js`, which picks the rows of `limits` by `kind` (`session`, `weekly_all`; others, such as `weekly_scoped`, are ignored) and reads `extra_usage`. A missing row gives `null`, not 0%. The schema is documented as experimental: https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport. A captured report is in `docs/usage-report.json` (2026-12-22, Claude Code 2.1.355, extra usage credits off).
 
-   - `five_hour` / `seven_day`: `utilization`, `utilization_precise`, `resets_at`.
-   - `cedar_ember.grants`: limit resets. A client the server does not take for Claude Code gets `"eligible": false, "ineligible_reason": "surface"` and no grants.
-   - Present but not used by the widget: `limits` (the same windows as one list, with a server-side `severity`), `meter` (server-side color thresholds; the widget hardcodes the same 70/75/90 in `usageColorThresholds`), `spend` (credits with an explicit `exponent`) and `seven_day_breakdown` (weekly usage per product).
-4. `main.qml` holds all state (`usage5h`, `usage7d`, `percent5h`, `percent7d`, `reset5h`, `reset7d`, `usageExtra`, `extraLimit`, `extraUsed`, `extraCurrency`, `extraPresent`, `extraEnabled`, `resetsLeft`, `resetsEndsAt`) and passes computed props down to `RingGauge` instances.
-   - Session and weekly: the arc and its color follow `utilization_precise` (`usage5h`/`usage7d`, 0–1); the number in the ring, the tooltip and the panel shows `utilization` (`percent5h`/`percent7d`), the integer claude.ai shows. The API seems to round `utilization` up (`81.1` → `82`). Either field stands in for the other when it is missing or `null`.
-   - `extra_usage` is a monthly credits bucket: `monthly_limit` and `used_credits` are in centi-currency (÷100 to get real amount, e.g. `1700` → €17.00). The widget always divides by 100 and ignores `extra_usage.decimal_places`. Ring is hidden when `extra_usage === null`; shown gray when `is_enabled === false`. With credits off, the amounts, `utilization` and `currency` are all `null`; the code falls back to `0` and an empty currency, so an enabled extra ring reads `0.00 / 0` with no currency symbol.
-5. A `pollTimer` re-fetches every 5 minutes (doubles on HTTP 429, capped at 30 min). A second 1-minute timer increments `_tick` to force reactive re-evaluation of time-remaining labels without a full fetch.
+   On failure it prints `{"error": code}`. Claude Code exits with 0 and reports success even without data, so the code comes from what the report lacks:
+   - `no_cli` — `claude` not found.
+   - `no_report` — no `usage_report` field: not logged in, an API-key session, or a Claude Code version without it.
+   - `unavailable` — `rate_limits` or `limits` is `null`: no network, rate limited, a token without the `user:profile` scope. The report doesn't tell which.
+   - `timeout`, `cli_error` — the process hung, failed or printed no successful `result`.
+
+   Claude Code may answer from its own cache for a few minutes when it can't reach the server, and the report doesn't mark that.
+4. `main.qml` holds all state (`usage5h`, `usage7d`, `percent5h`, `percent7d`, `reset5h`, `reset7d`, `usageExtra`, `extraLimit`, `extraUsed`, `extraCurrency`, `extraPresent`, `extraEnabled`, `present5h`, `present7d`, `stale`, `updatedAt`) and passes computed props down to `RingGauge` instances.
+   - Session and weekly: the arc and its color follow `percent` (`usage5h`/`usage7d`, 0–1); the number shows the same value rounded (`percent5h`/`percent7d`).
+   - `extra_usage` is a monthly credits bucket: `monthly_limit` and `used_credits` are in centi-currency (÷100 to get real amount, e.g. `1700` → €17.00). The widget always divides by 100. Ring is hidden when `extra_usage === null`; shown gray when `is_enabled === false`. With credits off, the amounts, `utilization` and `currency` are all `null`; the code falls back to `0` and an empty currency, so an enabled extra ring reads `0.00 / 0` with no currency symbol.
+5. A `pollTimer` re-fetches every 5 minutes. Transient errors (`isTransient()` in `usage.js`: `unavailable`, `timeout`, `cli_error`) double the interval, capped at 30 min, and keep the last values on screen, marked `stale` with the time in `updatedAt`; a stale window that has reset since then shows a dash (`valid5h`/`valid7d`). Other errors clear the values. A second 1-minute timer increments `_tick` to force reactive re-evaluation of time-remaining labels without a full fetch.
 
 ### Configuration
 

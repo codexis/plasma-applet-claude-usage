@@ -1,181 +1,187 @@
-import unittest
-from unittest.mock import patch, MagicMock
+import contextlib
+import io
 import json
-import urllib.error
-import socket
-import sys
 import os
+import signal
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'package', 'contents', 'code')))
 import fetch_usage
+from fetch_usage import UsageError
+
+RATE_LIMITS = {
+    "limits": [
+        {"kind": "weekly_all", "percent": 67, "resets_at": "2026-12-24T22:00:00+00:00"},
+        {"kind": "session", "percent": 38, "resets_at": "2026-12-22T13:20:00+00:00"},
+    ],
+    "extra_usage": None,
+}
+RESULT = {"type": "result", "subtype": "success", "is_error": False}
 
 
-class TestLoadToken(unittest.TestCase):
-    @patch('fetch_usage.CREDENTIALS_FILE')
-    @patch('fetch_usage.CONFIG_FILE')
-    def test_load_token_from_credentials(self, mock_config, mock_credentials):
-        mock_credentials.exists.return_value = True
-        mock_credentials.read_text.return_value = json.dumps({
-            "claudeAiOauth": {"accessToken": " test_token_1 "}
-        })
-
-        token = fetch_usage.load_token()
-        self.assertEqual(token, "test_token_1")
-
-    @patch('fetch_usage.CREDENTIALS_FILE')
-    @patch('fetch_usage.CONFIG_FILE')
-    def test_load_token_from_config(self, mock_config, mock_credentials):
-        mock_credentials.exists.return_value = False
-        mock_config.exists.return_value = True
-        mock_config.read_text.return_value = json.dumps({
-            "oauth_token": " test_token_2 "
-        })
-
-        token = fetch_usage.load_token()
-        self.assertEqual(token, "test_token_2")
-
-    @patch('fetch_usage.CREDENTIALS_FILE')
-    @patch('fetch_usage.CONFIG_FILE')
-    def test_load_token_no_file(self, mock_config, mock_credentials):
-        mock_credentials.exists.return_value = False
-        mock_config.exists.return_value = False
-
-        token = fetch_usage.load_token()
-        self.assertIsNone(token)
-
-    @patch('fetch_usage.CREDENTIALS_FILE')
-    @patch('fetch_usage.CONFIG_FILE')
-    def test_load_token_credentials_preferred_over_config(self, mock_config, mock_credentials):
-        mock_credentials.exists.return_value = True
-        mock_credentials.read_text.return_value = json.dumps({
-            "claudeAiOauth": {"accessToken": "creds_token"}
-        })
-        mock_config.exists.return_value = True
-        mock_config.read_text.return_value = json.dumps({
-            "oauth_token": "config_token"
-        })
-
-        token = fetch_usage.load_token()
-        self.assertEqual(token, "creds_token")
+def assistant(**fields):
+    return {"type": "assistant", "message": {"content": []}, **fields}
 
 
-class TestFetchUsage(unittest.TestCase):
-    @patch('urllib.request.urlopen')
-    def test_fetch_usage_success(self, mock_urlopen):
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps({"usage": "test"}).encode('utf-8')
-        mock_resp.__enter__.return_value = mock_resp
-        mock_urlopen.return_value = mock_resp
+def stream(*events):
+    return "\n".join(json.dumps(e) for e in events) + "\n"
 
-        data = fetch_usage.fetch_usage("dummy_token")
-        self.assertEqual(data, {"usage": "test"})
+
+GOOD_STREAM = stream(
+    {"type": "system", "subtype": "init"},
+    assistant(usage_report={"session": {}, "rate_limits": RATE_LIMITS}),
+    RESULT,
+)
+
+
+class TestParseStream(unittest.TestCase):
+    def assertCode(self, code, text):
+        with self.assertRaises(UsageError) as ctx:
+            fetch_usage.parse_stream(text)
+        self.assertEqual(str(ctx.exception), code)
+
+    def test_returns_rate_limits_unchanged(self):
+        self.assertEqual(fetch_usage.parse_stream(GOOD_STREAM), RATE_LIMITS)
+
+    def test_damaged_line_is_skipped(self):
+        self.assertEqual(fetch_usage.parse_stream('{"type": "assis\n[]\n' + GOOD_STREAM), RATE_LIMITS)
+
+    def test_damaged_report_line(self):
+        self.assertCode("no_report", '{"type": "assistant", "usage_rep\n' + stream(RESULT))
+
+    def test_empty_limits_are_a_valid_report(self):
+        text = stream(assistant(usage_report={"rate_limits": {"limits": []}}), RESULT)
+        self.assertEqual(fetch_usage.parse_stream(text), {"limits": []})
+
+    def test_no_report_field_when_logged_out(self):
+        self.assertCode("no_report", stream(assistant(), RESULT))
+
+    def test_null_rate_limits_or_limits(self):
+        for report in (None, {"rate_limits": None}, {"rate_limits": {"limits": None, "extra_usage": {}}}):
+            with self.subTest(report=report):
+                self.assertCode("unavailable", stream(assistant(usage_report=report), RESULT))
+
+    def test_failed_or_missing_result(self):
+        report = assistant(usage_report={"rate_limits": RATE_LIMITS})
+        self.assertCode("cli_error", stream(report))
+        self.assertCode("cli_error", stream(report, {**RESULT, "is_error": True}))
+        self.assertCode("cli_error", stream(report, {**RESULT, "subtype": "error_during_execution"}))
+        self.assertCode("cli_error", "")
+
+
+class TestFindCli(unittest.TestCase):
+    @patch('shutil.which', return_value="/usr/bin/claude")
+    def test_path_first(self, _):
+        self.assertEqual(fetch_usage.find_cli(), "/usr/bin/claude")
+
+    @patch('shutil.which', return_value=None)
+    def test_fallback_when_not_on_path(self, _):
+        with patch('fetch_usage.CLI_FALLBACKS', [Path("/nonexistent/claude"), Path(sys.executable)]):
+            self.assertEqual(fetch_usage.find_cli(), sys.executable)
+        with patch('fetch_usage.CLI_FALLBACKS', [Path("/nonexistent/claude")]):
+            self.assertIsNone(fetch_usage.find_cli())
+
+
+class TestRunCli(unittest.TestCase):
+    """Runs a stand-in for claude as a real process."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def fake_cli(self, body):
+        cli = self.dir / "claude"
+        cli.write_text("#!/bin/sh\n" + body)
+        cli.chmod(0o755)
+        return str(cli)
+
+    def test_arguments(self):
+        out = fetch_usage.run_cli(self.fake_cli('printf "%s\\n" "$@"\n'))
+        self.assertEqual(out.splitlines(), fetch_usage.CLI_ARGS)
+        self.assertEqual(out.splitlines()[:2], ["-p", "/usage"])
+        self.assertIn("--setting-sources=", out.splitlines())
+
+    def test_api_keys_do_not_reach_claude(self):
+        env = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "KEPT": "yes"}
+        with patch.dict(os.environ, env):
+            out = fetch_usage.run_cli(
+                self.fake_cli('echo "${ANTHROPIC_API_KEY-unset} ${ANTHROPIC_AUTH_TOKEN-unset} $KEPT"\n'))
+            self.assertEqual(os.environ["ANTHROPIC_API_KEY"], "k")
+        self.assertEqual(out.strip(), "unset unset yes")
+
+    def test_nonzero_exit(self):
+        with self.assertRaises(UsageError) as ctx:
+            fetch_usage.run_cli(self.fake_cli("echo secret >&2\nexit 1\n"))
+        self.assertEqual(str(ctx.exception), "cli_error")
+
+    def test_missing_binary(self):
+        with self.assertRaises(UsageError) as ctx:
+            fetch_usage.run_cli(str(self.dir / "absent"))
+        self.assertEqual(str(ctx.exception), "no_cli")
+
+    def test_timeout_kills_the_whole_group(self):
+        pid_file = self.dir / "child.pid"
+        cli = self.fake_cli(f"sleep 30 &\necho $! > '{pid_file}'\nwait\n")
+        started = time.monotonic()
+        with patch('fetch_usage.CLI_TIMEOUT', 1), self.assertRaises(UsageError) as ctx:
+            fetch_usage.run_cli(cli)
+        self.assertEqual(str(ctx.exception), "timeout")
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertTrue(self.is_gone(int(pid_file.read_text())))
+
+    @staticmethod
+    def is_gone(pid):
+        for _ in range(50):
+            try:
+                # A killed orphan may stay a zombie until init reaps it.
+                if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    return True
+            except (FileNotFoundError, ProcessLookupError):
+                return True
+            time.sleep(0.05)
+        os.kill(pid, signal.SIGKILL)
+        return False
 
 
 @patch('fetch_usage.MOCK_RESPONSE', None)
 class TestMain(unittest.TestCase):
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
+    @patch('fetch_usage.find_cli', return_value="claude")
+    @patch('fetch_usage.run_cli', return_value=GOOD_STREAM)
     @patch('builtins.print')
-    def test_main_success(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.return_value = {"usage5h": 0.5}
-
+    def test_main_success(self, mock_print, mock_run, _):
         fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"usage5h": 0.5}))
+        mock_run.assert_called_once_with("claude")
+        mock_print.assert_called_once_with(json.dumps(RATE_LIMITS))
 
-    @patch('fetch_usage.load_token')
+    @patch('fetch_usage.find_cli', return_value=None)
     @patch('builtins.print')
-    def test_main_no_token(self, mock_print, mock_load):
-        mock_load.return_value = None
-
+    def test_main_no_cli(self, mock_print, _):
         fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "no_token"}))
+        mock_print.assert_called_once_with(json.dumps({"error": "no_cli"}))
 
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
+    @patch('fetch_usage.find_cli', return_value="claude")
+    @patch('fetch_usage.run_cli')
     @patch('builtins.print')
-    def test_main_http_401(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = urllib.error.HTTPError("url", 401, "Unauthorized", {}, None)
+    def test_main_error_codes(self, mock_print, mock_run, _):
+        for code in ("timeout", "cli_error"):
+            with self.subTest(code=code):
+                mock_print.reset_mock()
+                mock_run.side_effect = UsageError(code)
+                fetch_usage.main()
+                mock_print.assert_called_once_with(json.dumps({"error": code}))
 
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "auth_error"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_http_403(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = urllib.error.HTTPError("url", 403, "Forbidden", {}, None)
-
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "auth_error"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_http_500(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = urllib.error.HTTPError("url", 500, "Internal Server Error", {}, None)
-
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "http_500"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_url_error_no_network(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = urllib.error.URLError(socket.gaierror())
-
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "no network"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_url_error_other(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        reason = OSError("connection refused")
-        mock_fetch.side_effect = urllib.error.URLError(reason)
-
-        fetch_usage.main()
-        call_arg = mock_print.call_args[0][0]
-        self.assertIn("network:", json.loads(call_arg)["error"])
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_timeout(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        # urlopen wraps socket.timeout inside URLError — simulate that
-        mock_fetch.side_effect = urllib.error.URLError(socket.timeout("timed out"))
-
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "timeout"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_timeout_direct(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = TimeoutError()
-
-        fetch_usage.main()
-        mock_print.assert_called_once_with(json.dumps({"error": "timeout"}))
-
-    @patch('fetch_usage.load_token')
-    @patch('fetch_usage.fetch_usage')
-    @patch('builtins.print')
-    def test_main_unexpected_error(self, mock_print, mock_fetch, mock_load):
-        mock_load.return_value = "token"
-        mock_fetch.side_effect = ValueError("something went wrong")
-
-        with self.assertLogs(level='ERROR'):
+    @patch('fetch_usage.fetch_usage', side_effect=ValueError("something went wrong"))
+    def test_main_unexpected_error(self, _):
+        # Not patching print here: logging the traceback calls it too.
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertLogs(level='ERROR'):
             fetch_usage.main()
-        call_arg = json.loads(mock_print.call_args[0][0])
-        self.assertIn("unexpected:", call_arg["error"])
-        self.assertIn("ValueError", call_arg["error"])
+        self.assertEqual(out.getvalue(), json.dumps({"error": "unexpected: ValueError"}) + "\n")
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@ description: >
   Use when the user asks for a mechanical check of a branch before merging: "проверь ветку перед
   мержем", "прогони проверки по диффу", "self-code-review", "что сломается у пользователей после
   этой ветки". Diffs a head ref against origin/main and reports the CI gates (unittest, Jest, Qt6
-  QML tests), coverage gaps, static security patterns around the OAuth token, compatibility of
+  QML tests), coverage gaps, static security patterns around credentials and the CLI call, compatibility of
   settings and the fetch_usage.py → main.qml contract, docs drift — as a compact list of findings.
   Also callable from self-review with explicit refs.
 allowed-tools: Read, Bash, Grep, Glob
@@ -141,7 +141,7 @@ Traps that make the results lie:
   `python3 -c "import coverage"`; missing → judge by reading `TestMain` cases against the branches
   of `main()`, and say the number was not measured. Don't install anything.
 - No coverage threshold exists and CI checks none. A finding is per uncovered branch, citing what
-  was read: `[MED] Тесты · package/contents/code/fetch_usage.py:100 · ветка http_<code> для 429 не
+  was read: `[MED] Тесты · package/contents/code/fetch_usage.py:100 · ветка ненулевого кода выхода не
   покрыта — в TestMain нет случая`.
 
 ### 4. Style and house rules
@@ -165,24 +165,25 @@ So this step is a read of the diff against the conventions the code already foll
 
 ### 5. Security (static, diff only)
 
-The only secret here is the user's Claude OAuth access token, read from `~/.claude/.credentials.json`
-(`package/contents/code/fetch_usage.py:41-60`).
+The widget has no secrets of its own: Claude Code does the sign-in and the request, the script only runs
+`claude -p /usage` and reads its report.
 
-- The token printed to stdout, written into an `{"error": ...}` value, or logged — including at
-  `--debug` level. `main.qml` shows `obj.error` verbatim in the widget (`default:` branch of the error
-  switch, `package/contents/ui/main.qml:330`), so anything in an error string ends up on screen.
-- The token sent anywhere but `USAGE_API_URL` (`package/contents/code/fetch_usage.py:22`), or the
-  URL changed away from `https://api.anthropic.com`.
-- Anything that **writes** to `~/.claude/.credentials.json` — Claude Code owns that file; the widget
-  only reads it and never refreshes the token.
-- The command line built for the `executable` DataSource (`package/contents/ui/main.qml:184-187`):
+- Any code that reads `~/.claude/.credentials.json` or another credential store, or calls the Anthropic
+  API directly, also as a fallback → `[CRIT]`.
+- The prompt changed from exactly `/usage` (`package/contents/code/fetch_usage.py:30`): other text goes to a model and
+  spends the user's limits → `[CRIT]`.
+- `--setting-sources=`, `--strict-mcp-config` or `--tools=` dropped from `CLI_ARGS` — the user's hooks and
+  MCP servers would start on every poll. `--bare` added — it ignores the claude.ai login.
+- Raw events, stderr or environment values of `claude` logged (including at `--debug`) or put into an
+  `{"error": ...}` value. `main.qml` shows unknown error codes verbatim (`default:` branch,
+  `package/contents/ui/main.qml:155`), so anything in an error string ends up on screen.
+- `claude` started through a shell, or with arguments built from settings.
+- The command line built for the `executable` DataSource (`package/contents/ui/main.qml:236`):
   the engine runs it through a shell. Today only the script path goes in, single-quoted and escaped.
-  Any configuration value, API field or other string concatenated into that command is shell
+  Any configuration value, report field or other string concatenated into that command is shell
   injection → `[CRIT]`.
-- A network call without a timeout (`timeout=15` today, `package/contents/code/fetch_usage.py:72`)
-  — a hung request leaves `_fetching` true and the widget never polls again.
-- TLS verification weakened: `ssl.create_default_context()` replaced, `CERT_NONE`, or
-  `check_hostname = False`.
+- The process timeout removed (`CLI_TIMEOUT`, `package/contents/code/fetch_usage.py:35`) — a hung run leaves
+  `_fetching` true and the widget never polls again.
 
 ### 6. Backward compatibility (static, diff only)
 
@@ -198,10 +199,10 @@ Installed widgets keep their settings across upgrades, keyed by the names in
   disappears from panels and desktops on upgrade.
 - `X-Plasma-API-Minimum-Version` raised, or a QML import that needs a newer Plasma/Qt than 6.0.
 - The stdout contract between `fetch_usage.py` and `main.qml`: an error code renamed on one side only
-  (`no_token`, `auth_error`, `no network`, `timeout`, `http_<code>`; `http_429` is special-cased for
-  back-off at `package/contents/ui/main.qml:141`), or a field of the API response renamed/re-scaled in
-  the parser. `utilization` is a percentage (÷100), `monthly_limit`/`used_credits` are in
-  centi-currency (÷100) — `docs/usage-response.json` shows the response shape.
+  (`no_cli`, `no_report`, `unavailable`, `timeout`, `cli_error`; `isTransient()` in `usage.js` decides
+  which of them back off and keep the last values), or a field of the report renamed/re-scaled in the
+  parser. `percent` is 0–100 (÷100), `monthly_limit`/`used_credits` are in centi-currency (÷100) —
+  `docs/usage-report.json` shows the report's shape.
 - A function in `timeUtils.js` renamed or its signature changed — `main.qml` and both test suites call
   it by name.
 
@@ -217,7 +218,7 @@ Installed widgets keep their settings across upgrades, keyed by the names in
 - A user-visible change with no entry in `CHANGELOG.md` → `[LOW] Доки`.
 - A release (the branch bumps `CHANGELOG.md` to a new version) with `Version` in
   `package/metadata.json:15` not matching → `[MED] Доки` — the store and Plasma show that field.
-- Architecture, settings, token lookup order, test commands changed with no matching edit in
+- Architecture, settings, the `claude` command line, test commands changed with no matching edit in
   `AGENTS.md`; install or usage changed with no edit in `README.md` → `[MED] Доки`.
 
 State the mismatch and stop there.
@@ -247,7 +248,7 @@ with what was **not** measured, so the list doesn't read as exhaustive.
 
 | Prefix | Typical | Maps to the review doc |
 | --- | --- | --- |
-| `[CRIT]` | token leaked to screen/log/another host, shell injection into the DataSource command, credentials file written | Критично |
+| `[CRIT]` | credentials read, logged or sent, shell injection into the DataSource command, a prompt other than `/usage` | Критично |
 | `[HIGH]` | settings lost on upgrade, widget `Id` changed, a third-party import in `fetch_usage.py`, fetch ↔ UI contract broken | Высокий |
 | `[MED]` | failing test suite, missing test for new behaviour, docs or settings drift, hardcoded colors | Средний |
 | `[LOW]` | missing `i18n`, missing CHANGELOG line, design notes, pre-existing issues | Низкий |
