@@ -201,7 +201,7 @@ Installed widgets keep their settings across upgrades, keyed by the names in
   (`no_token`, `auth_error`, `no network`, `timeout`, `http_<code>`; `http_429` is special-cased for
   back-off at `package/contents/ui/main.qml:141`), or a field of the API response renamed/re-scaled in
   the parser. `utilization` is a percentage (÷100), `monthly_limit`/`used_credits` are in
-  centi-currency (÷100) — `AGENTS.md` documents the response shape.
+  centi-currency (÷100) — `docs/usage-response.json` shows the response shape.
 - A function in `timeUtils.js` renamed or its signature changed — `main.qml` and both test suites call
   it by name.
 

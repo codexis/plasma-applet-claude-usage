@@ -64,6 +64,15 @@ TestCase {
         compare(r.extra.currency, "")
     }
 
+    function test_resets() {
+        var r = Usage.parseUsage({ cedar_ember: { grants: [
+            { resets_left: 1, paused: false, ends_at: "2026-12-25T07:59:00+00:00" }
+        ] } })
+        compare(r.resets.left, 1)
+        compare(r.resets.endsAt, "2026-12-25T07:59:00+00:00")
+        compare(Usage.parseUsage(current).resets, null)
+    }
+
     function test_extra_absent() {
         compare(Usage.parseUsage({ five_hour: older.five_hour }).extra, null)
     }

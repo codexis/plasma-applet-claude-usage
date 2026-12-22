@@ -144,7 +144,7 @@ as `locale`, anything that differs between engines.
   gives (`{"error": "http_429"}`, `"extra_usage": null`, `is_enabled: false`); restore it afterwards.
   Look at both a light and a dark Plasma theme and at Custom Colors. **Don't run `install.sh` to
   test** — it reinstalls the widget and restarts the user's `plasmashell`; that is the user's call.
-- **The real API.** Tests never hit the network; the response shape is documented in `AGENTS.md`
+- **The real API.** Tests never hit the network; the response shape is in `docs/usage-response.json`
   and mirrored in `dev/mock/response.json`. Whether Anthropic still returns those fields is not
   something a test here can know.
 

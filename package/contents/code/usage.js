@@ -38,10 +38,27 @@ function _extra(ex) {
     }
 }
 
+// cedar_ember.grants are the limit resets the account holds. Returns how many
+// are left and when the first of them expires, or null when there are none.
+function _resets(ce) {
+    const grants = ce && ce.grants || []
+    let left = 0
+    let endsAt = ""
+    for (let i = 0; i < grants.length; i++) {
+        const g = grants[i]
+        const n = _number(g.resets_left)
+        if (g.paused || n === null || n <= 0) continue
+        left += n
+        if (g.ends_at && (!endsAt || new Date(g.ends_at) < new Date(endsAt))) endsAt = g.ends_at
+    }
+    return left > 0 ? { left: left, endsAt: endsAt } : null
+}
+
 // Returns { error } when the script reported an error or printed something
-// that is not an object, otherwise { error: "", session, weekly, extra }.
+// that is not an object, otherwise { error: "", session, weekly, extra, resets }.
 // session / weekly: { value: 0–1 for the arc and color, percent: integer label, resetsAt: ISO or "" }.
 // extra: null when the response has no extra_usage, else { enabled, value, limit, used, currency }.
+// resets: null when no limit reset is available, else { left, endsAt: ISO or "" }.
 function parseUsage(obj) {
     if (obj === null || typeof obj !== "object") return { error: "parse error" }
     if (obj.error) return { error: String(obj.error) }
@@ -49,6 +66,7 @@ function parseUsage(obj) {
         error:   "",
         session: _window(obj.five_hour),
         weekly:  _window(obj.seven_day),
-        extra:   _extra(obj.extra_usage)
+        extra:   _extra(obj.extra_usage),
+        resets:  _resets(obj.cedar_ember)
     }
 }

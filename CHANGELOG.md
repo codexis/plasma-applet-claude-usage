@@ -1,11 +1,24 @@
 # Changelog
 
-## [1.0.0-alpha.4] - 2026-09-10
+## [1.0.0-alpha.5] - 2026-12-22
+### Added
+- **Limit resets** — when the account has a usage limit reset available, the widget and its tooltip show how many are left and until when the first one can be used. To get this from the API, the widget now identifies itself as Claude Code in its `User-Agent`
+
 ### Changed
 - **Session and weekly rings** — the arc and its color now follow the API's `utilization_precise`; the number in the ring, the tooltip and the panel still shows `utilization`, the same integer claude.ai shows. Previously the arc used the integer too, and since the API rounds it up (81.1% → 82%), colors switched up to 1% early
 - **Color thresholds** — yellow now starts at 70% instead of 50%, matching the thresholds the API reports in `meter` (70 / 75 / 90)
+
+### Fixed
 - **Token from `config.json`** — the manual-token fallback (`~/.config/claude-usage-widget/config.json`) works again; it had been disabled by mistake
 
+### Development
+- Response parsing moved from `main.qml` to `code/usage.js`, covered by Jest and QtTest
+- CI and `make` run every `tst_*.qml` in `tests/qml`
+- Added agent skills (`.agents/skills`) and shared Claude Code settings; `CLAUDE.md` renamed to `AGENTS.md`
+
+---
+
+## [1.0.0-alpha.4] - 2026-09-10
 ### Removed
 - **Claude Design ring** — the `seven_day_omelette` window is no longer returned by the Anthropic usage API; the ring, its visibility toggle and its reset-display setting have been removed
 

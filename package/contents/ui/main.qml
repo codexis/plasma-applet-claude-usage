@@ -15,16 +15,18 @@ PlasmoidItem {
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
 
     toolTipMainText: i18n("Claude AI Usage")
-    toolTipSubText: root.loaded
-        ? (root.extraPresent
+    toolTipSubText: {
+        if (!root.loaded) return root.errorMsg || i18n("Loading…")
+        const usage = root.extraPresent
             ? i18n("Session: %1% · Weekly: %2% · Extra usage: %3%",
                    root.percent5h,
                    root.percent7d,
                    Math.round(root.usageExtra * 100))
             : i18n("Session: %1% · Weekly: %2%",
                    root.percent5h,
-                   root.percent7d))
-        : (root.errorMsg || i18n("Loading…"))
+                   root.percent7d)
+        return root.resetsLeft > 0 ? usage + "\n" + root.computeResetsText() : usage
+    }
 
     // ── Size ────────────────────────────────────────────────────────────────
     preferredRepresentation: fullRepresentation
@@ -49,6 +51,9 @@ PlasmoidItem {
     property real   extraLimit:    0.0
     property real   extraUsed:     0.0
     property string extraCurrency: ""
+
+    property int    resetsLeft:   0    // limit resets available to use
+    property string resetsEndsAt: ""   // when the first of them expires
 
     readonly property int kPollBase:     300000   // 5 min
     readonly property int kPollMax:     1800000   // 30 min
@@ -128,6 +133,13 @@ PlasmoidItem {
             : TimeUtils.formatResetDate(root.reset7d, locale)
     }
 
+    function computeResetsText() {
+        const count = i18n("Limit resets available: %1", root.resetsLeft)
+        return root.resetsEndsAt
+            ? i18n("%1 · until %2", count, TimeUtils.formatResetDate(root.resetsEndsAt, Qt.locale()))
+            : count
+    }
+
     // ── DataSource — runs Python script via shell ─────────────────────────────
     PlasmaCore.DataSource {
         id: ds
@@ -168,6 +180,8 @@ PlasmoidItem {
                     } else {
                         root.extraPresent = false
                     }
+                    root.resetsLeft   = r.resets ? r.resets.left : 0
+                    root.resetsEndsAt = r.resets ? r.resets.endsAt : ""
                     root.errorMsg     = ""
                     root.loaded       = true
                     root._pollInterval = root.kPollBase
@@ -316,6 +330,18 @@ PlasmoidItem {
                     value:          root.usageExtra
                     visible:        root.extraPresent && plasmoid.configuration.showRingExtra
                 }
+            }
+
+            // ── Limit resets ─────────────────────────────────────────────────
+            PlasmaComponents3.Label {
+                color: themeAdapter.subText
+                font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+                font.family: themeAdapter.monoFamily
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: root.computeResetsText()
+                visible: root.loaded && root.resetsLeft > 0
+                wrapMode: Text.Wrap
             }
 
             // ── Error / status strip ─────────────────────────────────────────

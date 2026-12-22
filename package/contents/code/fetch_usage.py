@@ -19,7 +19,10 @@ logging.basicConfig(
     format="%(levelname)s %(message)s",
 )
 
-USAGE_API_URL = "https://api.anthropic.com/api/oauth/usage"
+# cedar_ember=1 adds the available limit resets to the response. The server
+# returns them only to Claude Code, hence USER_AGENT.
+USAGE_API_URL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1"
+USER_AGENT = "claude-cli/2.1.355 (external, cli)"
 CREDENTIALS_FILE = Path.home() / ".claude" / ".credentials.json"
 CONFIG_FILE = Path.home() / ".config" / "claude-usage-widget" / "config.json"
 
@@ -63,7 +66,7 @@ def load_token():
 def fetch_usage(token):
     headers = {
         "Accept": "application/json",
-        "User-Agent": "claude-usage-widget/1.0",
+        "User-Agent": USER_AGENT,
         "Authorization": f"Bearer {token}",
         "anthropic-beta": ANTHROPIC_BETA,
     }

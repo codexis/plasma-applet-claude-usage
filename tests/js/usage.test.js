@@ -131,4 +131,28 @@ describe('parseUsage', () => {
             expect(parseUsage({ five_hour: older.five_hour }).extra).toBeNull();
         });
     });
+
+    describe('limit resets', () => {
+        const grant = { resets_left: 1, paused: false, ends_at: '2026-12-25T07:59:00+00:00' };
+        const resets = (...grants) => parseUsage({ cedar_ember: { grants } }).resets;
+
+        test('reads the number left and the expiry', () => {
+            expect(resets(grant)).toEqual({ left: 1, endsAt: grant.ends_at });
+        });
+
+        test('adds grants up and keeps the earliest expiry', () => {
+            const earlier = { resets_left: 2, ends_at: '2026-12-23T00:00:00+00:00' };
+            expect(resets(grant, earlier)).toEqual({ left: 3, endsAt: earlier.ends_at });
+        });
+
+        test('skips used up and paused grants', () => {
+            expect(resets({ ...grant, resets_left: 0 }, { ...grant, paused: true })).toBeNull();
+        });
+
+        test('null without cedar_ember or grants', () => {
+            expect(parseUsage({}).resets).toBeNull();
+            expect(parseUsage({ cedar_ember: null }).resets).toBeNull();
+            expect(resets()).toBeNull();
+        });
+    });
 });
