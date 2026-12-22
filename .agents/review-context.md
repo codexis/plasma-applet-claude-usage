@@ -1,26 +1,86 @@
-# Lenses
+# Review context
 
-Short checklists per kind of change. Use the ones the diff actually touches.
+What the shared skills `self-review` and `minimalism` (`~/.agents/skills/`) need to know about this
+repository. The process is in the skills, the facts are here. What counts as a defect is in
+`REVIEW.md`, the checks to run are in `AGENTS.md`, «Готовность задачи».
 
-Everything mechanical — the three test suites, the coverage reading, house conventions, the token and
-shell-injection patterns, settings compatibility, docs and settings drift — is `self-code-review`'s
-job and already ran in step 2. What follows is the judgment it cannot make.
+## Generated and copied files
 
-## Any diff, first pass
+`package-lock.json`.
 
-- **Scope.** Does every file belong to the stated purpose? A behaviour change riding along in a
-  refactoring or tooling branch is the most common finding worth raising: it needs its own
-  justification, its own CHANGELOG line and its own revert path.
-- **Description.** No description on a large diff is a finding in itself — say what would make it
-  reviewable (usually: split the independent parts out).
-- **Base and staleness.** How far behind is the branch, and did anything it touches change on the
-  base meanwhile? Both work offline, no fetch needed:
-  `git rev-list --count <merge-base>..origin/main` and
-  `git log --oneline origin/main -- <path>` for the files that matter.
-- **Tests.** New behaviour with no test is a finding. The patterns are in
-  `.agents/skills/tests/SKILL.md` — don't re-derive them here.
+## Checks for a review
 
-## QML (`package/contents/ui/`)
+- The QML suite needs the Qt6 runner: `command -v /usr/lib/qt6/bin/qmltestrunner`. Empty means «не
+  измерялось»: don't substitute plain `qmltestrunner`, it may be the Qt5 one, and don't install packages.
+- CI runs Python → Jest → QML in one job and stops at the first red step: the suites after it are
+  *skipped*, not passed.
+- There is no linter and no `qmllint` gate.
+- UI behaviour is checked by hand with `plasmoidviewer -a ./package`; not opened means «не измерялось».
+  Never run `install.sh` for a review: it changes the user's installed widget.
+
+## Coverage
+
+Nothing here measures it, so judge by reading the cases against the branches.
+- Jest loads the `.js` files as text through `new Function` and never instruments them: `--coverage`
+  reports `All files | 0`. That is unmeasured.
+- Python needs the `coverage` package, which is not a dependency. Don't install it.
+- No suite loads the `.qml` files of the widget.
+
+## Copy of the tree
+
+`node_modules` is linked, not copied; run this from the repository root:
+
+```bash
+cp -r package tests docs package.json <copy>/
+```
+```bash
+ln -s "$PWD/node_modules" <copy>/node_modules
+```
+Then, from `<copy>`, each as its own call:
+```bash
+python3 -m unittest discover tests/python
+```
+```bash
+npm test
+```
+Never `npm install` or `npm ci` in the copy: the link leads to the real `node_modules`.
+
+## Areas
+
+The UI (`package/contents/ui/`); fetch and formatting with their tests (`package/contents/code/`,
+`tests/`); settings and packaging (`package/contents/config/`, `package/metadata.json`); tooling
+(`install.sh`, `Makefile`, `.github/workflows/`); docs (`AGENTS.md`, `README.md`, `CHANGELOG.md`);
+`.agents/` and `.claude/`.
+
+## Guards
+
+- `_fetching` in `doFetch` (`main.qml`): a second fetch while one is in flight is dropped, and only
+  `onNewData` clears it.
+- `applyError`: a transient code (`isTransient()` in `usage.js`) doubles the poll interval up to
+  `kPollMax` and keeps the last values as `stale`; any other error clears them.
+- `extra_usage` of `null` hides the third ring, `is_enabled === false` greys it.
+- `errMode` on every `RingGauge`: what the user sees while there is no data.
+- `MOCK_RESPONSE` in `fetch_usage.py`: set only under a `.git` checkout, never in an installed widget.
+- `find_cli`: `PATH` first, then the fallbacks.
+
+## Tests
+
+The `tests` skill has the policy: which file gets which suite, and a case in both engines where Qt and
+Node differ.
+
+## Code
+
+- The contract is the stdout of `fetch_usage.py` (shape in `docs/usage-report.json`, error codes in
+  `AGENTS.md`) and the settings keys of `main.xml`.
+
+## Not a cut
+
+The bare read of `root._tick` (the dependency that refreshes time labels), `.pragma library`, a case in
+both the Jest and the QML suite, `i18n(...)`, the flags of `CLI_ARGS`.
+
+## Lenses
+
+### QML (`package/contents/ui/`)
 
 - **Bindings, not assignments.** A property assigned imperatively (`x = …` in a handler) loses its
   binding forever; a later change to its inputs no longer updates it. Look for a handler that
@@ -49,7 +109,7 @@ job and already ran in step 2. What follows is the judgment it cannot make.
 - **IDE noise is not a finding.** "Unresolved function i18n()", `connectSource`, `disconnectSource`,
   `Qt.resolvedUrl` — Plasma globals the IDE doesn't model.
 
-## `fetch_usage.py`
+### `fetch_usage.py`
 
 - **Stdlib only, system Python.** It runs as `python3 '<path>'` under the user's interpreter. Syntax
   that needs a newer Python than the distros Plasma 6 ships on (`Path | None` already needs 3.10) is a
@@ -69,7 +129,7 @@ job and already ran in step 2. What follows is the judgment it cannot make.
   offline. The error code comes from what is missing in the report, so a new check belongs in
   `parse_stream`, with a test for the shape it covers.
 
-## `timeUtils.js`
+### `timeUtils.js`
 
 - **Two engines.** The same file runs in Qt's JS engine (the widget, `tests/qml/`) and in Node
   (`tests/js/`). `toLocaleDateString(locale, "MMM d")` is Qt's signature; Node ignores the format and
@@ -81,17 +141,17 @@ job and already ran in step 2. What follows is the judgment it cannot make.
 - **Text is not translated.** `"now"`, `"min"`, `"d"`, `"h"` are literals in a pragma library, outside
   `i18n`. A branch adding words here is adding untranslatable text.
 
-## Settings (`package/contents/config/`, config pages)
+### Settings (`package/contents/config/`, config pages)
 
 - **The triangle.** `<entry>` in `main.xml`, `cfg_<key>` on the page, `plasmoid.configuration.<key>`
-  in the UI. `self-code-review` checks they move together; the judgment left here is whether the
+  in the UI. `REVIEW.md` has the check that they move together; the judgment left here is whether the
   default is right for existing users who never opened the settings.
 - **Renames are migrations.** There is no migration hook — a renamed key or enum value is a setting
   every upgraded user loses. Prefer keeping the old name, or reading both.
 - **Pages.** `configGeneral.qml` builds each ring's section from `RingConfigSection.qml`; a new ring
   setting that bypasses the shared component is a second way to do the same thing.
 
-## Packaging and release
+### Packaging and release
 
 - **`install.sh`** removes the old install, clears this widget's QML cache entries by hashed path and
   restarts `plasmashell`. A change there runs on the user's desktop session — check it still bails out
@@ -101,7 +161,7 @@ job and already ran in step 2. What follows is the judgment it cannot make.
   diff proves it was rebuilt.
 - **CHANGELOG** is user-facing: written for someone deciding whether to upgrade, not a commit log.
 
-## Tests
+### Tests
 
 - **The test asserts something.** A Python test that patches `print` and never checks its argument,
   or a Jest test whose regex accepts any output (`/Apr/.test(result) || result.includes('4/20')` is
@@ -113,30 +173,10 @@ job and already ran in step 2. What follows is the judgment it cannot make.
   class calling `main()` without it reads `dev/mock/response.json` from the checkout and tests the mock
   instead of the code.
 
-## CI (`.github/workflows/tests.yml`)
+### CI (`.github/workflows/tests.yml`)
 
 - **Order hides results.** Python → Jest → Qt6 QML, one job, sequential. A red step skips the ones
   after it; "CI failed" never means "everything after failed too".
 - **Pinned environment.** The QML step depends on Ubuntu package names and on
   `/usr/lib/qt6/bin/qmltestrunner`; a runner image change breaks it with no code change. A branch that
   touches only the workflow deserves a look at its own CI run, not at the diff.
-
-## Agent-facing infrastructure (`AGENTS.md`, `.agents/`, `.claude/`, hooks, permissions)
-
-- **One home for skills.** Skills live in `.agents/skills/<name>/`; `.claude/skills` is a symlink to
-  `../.agents/skills`. A path inside a skill is written `.agents/skills/…`. A skill that references
-  Vitest, Go tooling, Linear stages or `origin/master` came from another repository and describes
-  conventions this one doesn't have.
-- **Name collisions.** A skill named like a Claude Code built-in (`code-review`) competes with it —
-  which is why the mechanical skill here is `self-code-review`.
-- **Blast radius.** A hook in `.claude/settings.json` runs for every matching tool call in the repo.
-  Does it bail out early when there is nothing to do?
-- **Allow-list precision.** A prefix pattern matches everything after it: `Bash(git branch*)` permits
-  `git branch -D`, `Bash(find . *)` permits `-delete` and `-exec`. Narrow the verb, not the tool. The
-  IDE MCP's `execute_terminal_command` is deliberately not allowed: it would bypass every `Bash(…)`
-  rule. The live token in `~/.claude/.credentials.json` is behind a deny rule — a change that
-  removes it, or allows `cat *`, lets an agent print the token without a prompt.
-- **Artifacts.** If an agent is told to read a file, is the file's shape documented? "Read the
-  coverage report" without saying what lives where produces confident nonsense.
-- **Commands are runnable as written.** A skill that chains with `&&`, or prefixes an env var, while
-  the allow-list lists the bare command, prompts every time.

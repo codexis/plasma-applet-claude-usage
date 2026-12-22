@@ -24,7 +24,7 @@
       "Bash(npx jest*)",
       "Bash(qmltestrunner *)",
       "Bash(/usr/lib/qt6/bin/qmltestrunner *)",
-      "Bash(python3 .agents/skills/self-review/scripts/*)",
+      "Bash(python3 ~/.agents/skills/self-review/scripts/*)",
       "Bash(gh auth status)",
       "Bash(gh pr view*)",
       "Bash(gh pr list*)",

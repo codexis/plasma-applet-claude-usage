@@ -144,8 +144,8 @@ In a report, name these as not verified rather than implying the suites cover th
 
 To prove a test guards something: break the code it claims to cover (for example change `"no_report"`
 to `"none"` in `fetch_usage.py`, or `" min"` to `"m"` in `timeUtils.js`), run the suite, confirm the
-expected tests fail, then restore with `git checkout -- <path>` and check `git status` is clean. A
-test that stays green when its subject is broken asserts nothing.
+expected tests fail. Do it in a copy of the tree (`.agents/review-context.md`, «Copy of the tree»), never in
+the working tree. A test that stays green when its subject is broken asserts nothing.
 
 ## Pitfalls
 
