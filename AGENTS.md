@@ -33,7 +33,7 @@ package/
     code/
       fetch_usage.py       — Python 3 script; runs `claude -p /usage`, prints the limits from its report as JSON to stdout
       timeUtils.js         — shared JS helpers: time formatting
-      usage.js             — parseUsage(): turns fetch_usage.py output into the values the rings show
+      usage.js             — parseUsage(): turns fetch_usage.py output into the values the rings show; isDoubleUsage(): dates of the ×2 badge
     config/
       main.xml             — typed settings schema (KConfig XT)
       config.qml           — declares config pages (General, Appearance)
@@ -74,6 +74,10 @@ tests/
    - Session and weekly: the arc and its color follow `percent` (`usage5h`/`usage7d`, 0–1); the number shows the same value rounded (`percent5h`/`percent7d`).
    - `extra_usage` is a monthly credits bucket: `monthly_limit` and `used_credits` are in centi-currency (÷100 to get real amount, e.g. `1700` → €17.00). The widget always divides by 100. Ring is hidden when `extra_usage === null`; shown gray when `is_enabled === false`. With credits off, the amounts, `utilization` and `currency` are all `null`; the code falls back to `0` and an empty currency, so an enabled extra ring reads `0.00 / 0` with no currency symbol.
 5. A `pollTimer` re-fetches every 5 minutes. Transient errors (`isTransient()` in `usage.js`: `unavailable`, `timeout`, `cli_error`) double the interval, capped at 30 min, and keep the last values on screen, marked `stale` with the time in `updatedAt`; a stale window that has reset since then shows a dash (`valid5h`/`valid7d`). Other errors clear the values. A second 1-minute timer increments `_tick` to force reactive re-evaluation of time-remaining labels without a full fetch.
+
+### ×2 badge
+
+`/usage` doesn't report promotions, so the holiday 2026 offer is hardcoded in `usage.js` (`DOUBLE_USAGE_FROM` / `DOUBLE_USAGE_UNTIL`). `main.qml` passes it to the session and weekly `RingGauge` (`badge`, drawn at the top right of the number) while `isDoubleUsage()` is true and usage data is loaded. Eligibility isn't checked, and there is no setting for it. The percentages are shown as reported.
 
 ### Configuration
 

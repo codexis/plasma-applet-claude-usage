@@ -15,6 +15,9 @@ import org.kde.plasma.components 3.0 as PlasmaComponents3
 //   errMode   – show dashes instead of value
 //   subColor  – dim text color
 //   textColor – main text color
+//   badge     – short mark at the top right of the number, hidden when empty
+//   badgeTip  – tooltip of the badge
+//   badgeColor – text and border color of the badge
 
 Item {
     id: gauge
@@ -30,6 +33,9 @@ Item {
     property color  textColor:     "#e2e8f0"
     property string centerOverride:    ""   // when set, replaces the percentage in the center
     property string centerOverrideSub: ""   // fractional part — rendered smaller + dimmer beside centerOverride
+    property string badge:             ""
+    property string badgeTip:          ""
+    property color  badgeColor:        "#22c55e"
 
     // smooth value animation
     property real animValue: 0.0
@@ -160,6 +166,36 @@ Item {
                         font.weight: Font.Normal
                         font.family: gauge.monoFamily
                         opacity: 0.9
+                    }
+
+                    // outside the width of the item, so the number stays centred
+                    Rectangle {
+                        visible: !gauge.errMode && gauge.badge !== ""
+                        anchors.left:           parent.right
+                        anchors.verticalCenter: parent.top
+                        implicitWidth:  badgeLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
+                        implicitHeight: badgeLabel.implicitHeight
+                        radius: height / 2
+                        color: "transparent"
+                        border.color: gauge.badgeColor
+                        border.width: 1
+
+                        PlasmaComponents3.Label {
+                            id: badgeLabel
+                            anchors.centerIn: parent
+                            text: gauge.badge
+                            color: gauge.badgeColor
+                            font.pixelSize: gauge.gaugeFont(0.08, Kirigami.Theme.smallFont.pixelSize)
+                            font.weight: Font.Bold
+                            font.family: gauge.monoFamily
+                        }
+
+                        HoverHandler { id: badgeHover }
+
+                        PlasmaComponents3.ToolTip {
+                            visible: badgeHover.hovered && gauge.badgeTip !== ""
+                            text: gauge.badgeTip
+                        }
                     }
                 }
 

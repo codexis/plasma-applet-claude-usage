@@ -8,10 +8,10 @@ let content = fs.readFileSync(jsPath, 'utf8');
 content = content.replace('.pragma library', '');
 
 const moduleWrapper = { exports: {} };
-const script = new Function('module', 'exports', content + '\nmodule.exports = { parseUsage, isTransient, hasReset };');
+const script = new Function('module', 'exports', content + '\nmodule.exports = { parseUsage, isTransient, hasReset, isDoubleUsage };');
 script(moduleWrapper, moduleWrapper.exports);
 
-const { parseUsage, isTransient, hasReset } = moduleWrapper.exports;
+const { parseUsage, isTransient, hasReset, isDoubleUsage } = moduleWrapper.exports;
 
 // Shape of usage_report.rate_limits, see docs/usage-report.json. The rows are
 // deliberately not in display order.
@@ -129,4 +129,12 @@ test('hasReset compares moments, whatever the time zone', () => {
     expect(hasReset('2026-12-22T13:20:01+00:00', now)).toBe(false);
     expect(hasReset('2026-12-22T13:20:00-05:00', now)).toBe(false);
     expect(hasReset('', now)).toBe(false);
+});
+
+test('isDoubleUsage: from Dec 21 11am PT until Jan 3 4pm PT', () => {
+    const at = iso => isDoubleUsage(new Date(iso));
+    expect(at('2026-12-21T18:59:59Z')).toBe(false);
+    expect(at('2026-12-21T19:00:00Z')).toBe(true);
+    expect(at('2027-01-03T23:59:59Z')).toBe(true);
+    expect(at('2027-01-04T00:00:00Z')).toBe(false);
 });

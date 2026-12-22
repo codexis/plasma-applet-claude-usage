@@ -16,6 +16,7 @@ A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular 
 
 - **Session ring** — usage % + remaining time or exact reset time
 - **Weekly ring** — usage % + remaining time (e.g. `3d 5h`, `12h 30m`, `45 min`) or exact reset date
+- **×2 badge** — shown next to the session and weekly percentages during the holiday 2026 offer (Dec 21 – Jan 3 PT, double session and weekly limits); the dates are built in, so it does not check whether your account is eligible
 - **Extra usage ring** — monthly credits bucket: shows amount spent or remaining (e.g. `€8.77 / €17.00`); hidden when no extra plan, grayed out when disabled
 - **Per-ring visibility** — each ring can be independently shown or hidden from the General settings
 - **Dynamic colors** — green → yellow → orange → red based on utilization

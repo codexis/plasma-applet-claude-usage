@@ -1,6 +1,9 @@
 # Changelog
 
 ## [1.0.0-alpha.6] - 2026-12-22
+### Added
+- **×2 badge** — during the holiday 2026 offer (Dec 21 – Jan 3 PT) the session and weekly rings show ×2 next to the percentage, with the end of the offer in its tooltip. Claude Code doesn't report the offer, so the dates are built in and eligibility isn't checked
+
 ### Changed
 - **Usage now comes from Claude Code** — the widget runs Claude Code's built-in `/usage` command instead of calling the Anthropic API with your token. It no longer reads `~/.claude/.credentials.json`. Claude Code must be installed and signed in with a Claude subscription
 - **When an update fails** — the last values stay on screen with the time they were read, instead of dashes; a window that has reset since then shows a dash

@@ -57,3 +57,18 @@ function isTransient(error) {
 function hasReset(resetsAt, now) {
     return !!resetsAt && new Date(resetsAt) <= (now || new Date())
 }
+
+// Holiday 2026 offer: usage counts half toward the session and weekly limits.
+// /usage does not report it, so the dates are fixed here:
+// https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion
+const DOUBLE_USAGE_FROM  = "2026-12-21T19:00:00Z"   // Dec 21, 11am PT
+const DOUBLE_USAGE_UNTIL = "2027-01-04T00:00:00Z"   // Jan 3, 4pm PT
+
+function isDoubleUsage(now) {
+    const t = now || new Date()
+    return t >= new Date(DOUBLE_USAGE_FROM) && t < new Date(DOUBLE_USAGE_UNTIL)
+}
+
+function doubleUsageUntil() {
+    return DOUBLE_USAGE_UNTIL
+}

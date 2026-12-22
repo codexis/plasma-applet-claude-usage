@@ -57,6 +57,12 @@ TestCase {
         compare(Usage.hasReset("", now), false)
     }
 
+    function test_double_usage() {
+        compare(Usage.isDoubleUsage(new Date("2026-12-21T18:59:59Z")), false)
+        compare(Usage.isDoubleUsage(new Date("2026-12-21T19:00:00Z")), true)
+        compare(Usage.isDoubleUsage(new Date("2027-01-04T00:00:00Z")), false)
+    }
+
     function test_is_transient() {
         compare(Usage.isTransient("unavailable"), true)
         compare(Usage.isTransient("no_report"), false)

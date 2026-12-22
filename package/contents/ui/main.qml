@@ -59,6 +59,16 @@ PlasmoidItem {
         return root.loaded && root.present7d && !(root.stale && Usage.hasReset(root.reset7d))
     }
 
+    readonly property bool doubleUsage: {
+        root._tick  // re-evaluates each minute
+        return root.loaded && Usage.isDoubleUsage()
+    }
+
+    // ×2 next to the session and weekly percentages: see isDoubleUsage() in usage.js
+    readonly property string usageBadge: root.doubleUsage ? "×2" : ""
+    readonly property string usageBadgeTip: i18n("Double usage limits until %1",
+        TimeUtils.formatResetTime(Usage.doubleUsageUntil(), Qt.locale()))
+
     property bool   extraPresent:  false
     property bool   extraEnabled:  false
     property real   usageExtra:    0.0
@@ -316,6 +326,9 @@ PlasmoidItem {
                     subColor: themeAdapter.subText
                     textColor: themeAdapter.text
                     value:    root.usage5h
+                    badge:     root.usageBadge
+                    badgeTip:  root.usageBadgeTip
+                    badgeColor: themeAdapter.green
                     visible:  plasmoid.configuration.showRing5h
                 }
 
@@ -338,6 +351,9 @@ PlasmoidItem {
                     subColor:  themeAdapter.subText
                     textColor: themeAdapter.text
                     value:     root.usage7d
+                    badge:     root.usageBadge
+                    badgeTip:  root.usageBadgeTip
+                    badgeColor: themeAdapter.green
                     visible:   plasmoid.configuration.showRing7d
                 }
 
