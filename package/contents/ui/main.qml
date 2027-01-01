@@ -328,7 +328,6 @@ PlasmoidItem {
                     value:    root.usage5h
                     badge:     root.usageBadge
                     badgeTip:  root.usageBadgeTip
-                    badgeColor: themeAdapter.green
                     visible:  plasmoid.configuration.showRing5h
                 }
 
@@ -353,7 +352,6 @@ PlasmoidItem {
                     value:     root.usage7d
                     badge:     root.usageBadge
                     badgeTip:  root.usageBadgeTip
-                    badgeColor: themeAdapter.green
                     visible:   plasmoid.configuration.showRing7d
                 }
 

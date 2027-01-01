@@ -78,7 +78,7 @@ tests/
 
 ### ×2 badge
 
-`/usage` doesn't report promotions, so the holiday 2026 offer is hardcoded in `usage.js` (`DOUBLE_USAGE_FROM` / `DOUBLE_USAGE_UNTIL`). `main.qml` passes it to the session and weekly `RingGauge` (`badge`, drawn at the top right of the number) while `isDoubleUsage()` is true and usage data is loaded. Eligibility isn't checked, and there is no setting for it. The percentages are shown as reported.
+`/usage` doesn't report promotions, so the holiday 2026 offer is hardcoded in `usage.js` (`DOUBLE_USAGE_FROM` / `DOUBLE_USAGE_UNTIL`). `main.qml` passes it to the session and weekly `RingGauge` (`badge`, drawn at the top right of the number, always blue: it follows neither the system theme nor the custom colors) while `isDoubleUsage()` is true and usage data is loaded. Eligibility isn't checked, and there is no setting for it. The percentages are shown as reported.
 
 ### Configuration
 

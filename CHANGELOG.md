@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+### Changed
+- **×2 badge** — always blue, whatever colors the rings have
+
+---
+
 ## [1.0.0-beta.1] - 2027-01-01
 First beta.
 

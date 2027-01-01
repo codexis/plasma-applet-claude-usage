@@ -17,7 +17,6 @@ import org.kde.plasma.components 3.0 as PlasmaComponents3
 //   textColor – main text color
 //   badge     – short mark at the top right of the number, hidden when empty
 //   badgeTip  – tooltip of the badge
-//   badgeColor – text and border color of the badge
 
 Item {
     id: gauge
@@ -35,7 +34,7 @@ Item {
     property string centerOverrideSub: ""   // fractional part — rendered smaller + dimmer beside centerOverride
     property string badge:             ""
     property string badgeTip:          ""
-    property color  badgeColor:        "#22c55e"
+    readonly property color badgeColor: "#228bc5"   // the same blue in every color theme
 
     // smooth value animation
     property real animValue: 0.0
