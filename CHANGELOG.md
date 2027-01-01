@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0-beta.1] - 2027-01-01
+First beta.
+
+### Fixed
+- **Version** — Plasma now shows the actual version of the widget; every alpha was shown as 1.0.0
+- **Rings** — the gap is at the bottom and the arc fills from the bottom left; it was turned to the right
+- **Glow of the arc** — no longer cut off at the edges of the ring
+- **Ring names** — "Session", "Weekly" and "Extra" are readable now; they were almost transparent
+
+---
+
 ## [1.0.0-alpha.6] - 2026-12-22
 ### Added
 - **×2 badge** — during the holiday 2026 offer (Dec 21 – Jan 3 PT) the session and weekly rings show ×2 next to the percentage, with the end of the offer in its tooltip. Claude Code doesn't report the offer, so the dates are built in and eligibility isn't checked

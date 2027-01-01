@@ -49,9 +49,14 @@ Item {
 
     // ring geometry
     readonly property real strokeW:     8
-    readonly property real startAngle: -220   // degrees, top-left start (like screenshot)
+    readonly property real startAngle: -220   // degrees clockwise from 3 o'clock: bottom left, the gap is at the bottom
     readonly property real sweepTotal:  260   // degrees of arc total
-    readonly property real ringPadding:   4   // gap between stroke edge and canvas boundary
+    readonly property real ringPadding:  12   // from the stroke to the canvas edge: room for the glow
+    // The ends of the arc are higher than a full circle would reach, so the ring is lower and larger.
+    readonly property real endsY:      Math.sin(startAngle * Math.PI / 180)   // in radii below the centre
+    readonly property real ringRadius: Math.max(0, Math.min(canvas.width / 2 - ringPadding - strokeW / 2,
+                                                            (canvas.height - 2 * ringPadding - strokeW) / (1 + endsY)))
+    readonly property real ringShift:  ringRadius * (1 - endsY) / 2           // centre below the canvas centre
 
     readonly property string monoFamily: (Kirigami.Theme.fixedWidthFont && Kirigami.Theme.fixedWidthFont.family)
                                          ? Kirigami.Theme.fixedWidthFont.family : "monospace"
@@ -78,13 +83,12 @@ Item {
                 ctx.shadowColor = "transparent"
 
                 const cx     = width  / 2
-                const cy     = height / 2
-                const r      = Math.min(width, height) * 0.5 - gauge.strokeW / 2 - gauge.ringPadding
+                const cy     = height / 2 + gauge.ringShift
+                const r      = gauge.ringRadius
                 const sw     = gauge.strokeW
                 const toRad  = Math.PI / 180
 
-                // degrees → radians offset (canvas 0° = 3-o'clock)
-                const startDeg = gauge.startAngle - 90   // rotate so start is top-left
+                const startDeg = gauge.startAngle
                 const sweepDeg = gauge.sweepTotal
 
                 // ── Background ring ──────────────────────────────────────────
@@ -136,6 +140,7 @@ Item {
             // ── Centre text overlay ──────────────────────────────────────────
             Column {
                 anchors.centerIn: parent
+                anchors.verticalCenterOffset: gauge.ringShift
                 spacing: 0
 
                 Item {
@@ -213,8 +218,8 @@ Item {
 
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            color: Kirigami.Theme.alternateBackgroundColor
-            opacity: 0.3
+            // not opacity: it would fade the label too
+            color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.3)
             radius: Kirigami.Units.smallSpacing / 2
             implicitWidth:  labelText.implicitWidth  + Kirigami.Units.smallSpacing * 2
             implicitHeight: labelText.implicitHeight + Kirigami.Units.smallSpacing

@@ -12,7 +12,7 @@
         "Id": "io.github.codexis.claudeusage",
         "License": "MIT",
         "Name": "Claude AI Usage",
-        "Version": "1.0.0",
+        "Version": "1.0.0-beta.1",
         "Website": "https://github.com/codexis/plasma-applet-claude-usage"
     },
     "X-Plasma-API-Minimum-Version": "6.0"

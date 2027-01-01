@@ -60,6 +60,7 @@ tests/
    - The prompt is exactly `/usage`: it runs locally, without a model. Any other text would be sent to one.
    - `--setting-sources=`, `--strict-mcp-config` and `--tools=` keep the user's hooks and MCP servers out of every poll. `--bare` can't replace them: it ignores the claude.ai login.
    - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are dropped for the child process: they override the subscription login.
+   - In a checkout, `dev/mock/response.json` (gitignored) is printed instead when it is valid JSON, also under `plasmoidviewer -a ./package`. It has the shape of `rate_limits`, or `{"error": code}`.
    - `claude` is looked up on `PATH`, then in `~/.local/bin` and `~/.claude/local`. A run is killed after 30 s together with its children.
 3. On success it prints `usage_report.rate_limits` unchanged. `main.qml` passes the parsed object to `parseUsage()` in `code/usage.js`, which picks the rows of `limits` by `kind` (`session`, `weekly_all`; others, such as `weekly_scoped`, are ignored) and reads `extra_usage`. A missing row gives `null`, not 0%. The schema is documented as experimental: https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport. A captured report is in `docs/usage-report.json` (2026-12-22, Claude Code 2.1.355, extra usage credits off).
 
@@ -89,11 +90,11 @@ tests/
 - `extraUsageDisplay` (`"spent"` | `"remaining"`) — label format for the extra usage ring.
 - `colorTheme` (`"plasma"` default | `"original"`) selects Follow System Theme vs Custom Colors.
 - `customGreen/Yellow/Orange/Red` — user-configurable arc colors for the Custom Colors theme (Low / Medium / High / Critical thresholds).
-- `ThemeAdapter.qml` exposes an `isCustom` boolean; text/subText/error/separator always come from `Kirigami.Theme` regardless of mode — only arc colors (`green/yellow/orange/red`) and backgrounds (`bg/ring`) switch.
+- `ThemeAdapter.qml` exposes an `isCustom` boolean; text/subText/error/separator and backgrounds (`bg/ring`) always come from `Kirigami.Theme` regardless of mode — only arc colors (`green/yellow/orange/red`) switch. Yellow is `#f8da19` in the system mode too.
 
 ### RingGauge
 
-Drawn on a `Canvas` element. Key geometry properties: `startAngle` (–220°, top-left), `sweepTotal` (260°), `strokeW` (8 px). The filled arc length is `sweepTotal * animValue`. Value changes animate via `Behavior on animValue`.
+Drawn on a `Canvas` element. Key geometry properties: `startAngle` (–220°, bottom left; the gap is at the bottom), `sweepTotal` (260°), `strokeW` (8 px), `ringPadding` (12 px, room for the glow of the arc: less clips it). The ring and the text in it are `ringShift` below the centre of the canvas, because the gap leaves room there. The filled arc length is `sweepTotal * animValue`. Value changes animate via `Behavior on animValue`.
 
 The number in the centre is `percent`, set separately from `value`, and counts up through `animPercent` with the same animation. `centerOverride` replaces it (the extra ring shows an amount instead).
 
@@ -132,7 +133,19 @@ python3 -m unittest discover tests/python
 
 Requires `qt6-declarative-dev` (or equivalent) with `qmltestrunner` available.
 
-## Готовность задачи
+## Release
+
+1. One commit `Release v<version>`: the version in `package/metadata.json` (Plasma shows it), `package.json` and `package-lock.json`, and a dated section in `CHANGELOG.md`.
+2. The user pushes it, waits for CI, then tags it `v<version>` and pushes that tag by name, never with `--tags`.
+3. The package is built from the tag, so that only tracked files get in:
+
+   ```bash
+   git archive --format=zip -o build/plasma-claude-usage-<version>.plasmoid v<version>:package
+   ```
+
+4. It is attached to a GitHub release; alphas and betas are marked as pre-release.
+
+## Definition of done
 
 Read by the `do` skill (`~/.claude/skills/do`): what a task in this repo needs on top of the rules above.
 

@@ -2,22 +2,16 @@
 
 A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular progress rings for the **session** (5-hour), **weekly** (7-day), and optional **extra usage** (monthly credits) windows.
 
-```
-┌────────────────────────────────────────────┐
-│ • Claude AI Usage                      ↻   │
-│                                            │
-│  ╭───────╮      ╭───────╮      ╭───────╮   │
-│  │  73%  │      │  41%  │      │  €15  │   │
-│  │1h 33m │      │ Oct 7 │      │ / €70 │   │
-│  ╰───────╯      ╰───────╯      ╰───────╯   │
-│   session         weekly         extra     │
-└────────────────────────────────────────────┘
-```
+![Session, weekly and extra usage rings in the system colors](images/Screenshot_01.png)
+
+Two rings with custom colors and the ×2 badge:
+
+![Session and weekly rings in blue with the ×2 badge](images/Screenshot_02.png)
 
 - **Session ring** — usage % + remaining time or exact reset time
 - **Weekly ring** — usage % + remaining time (e.g. `3d 5h`, `12h 30m`, `45 min`) or exact reset date
 - **×2 badge** — shown next to the session and weekly percentages during the holiday 2026 offer (Dec 21 – Jan 3 PT, double session and weekly limits); the dates are built in, so it does not check whether your account is eligible
-- **Extra usage ring** — monthly credits bucket: shows amount spent or remaining (e.g. `€8.77 / €17.00`); hidden when no extra plan, grayed out when disabled
+- **Extra usage ring** — monthly credits bucket: shows amount spent or remaining (e.g. `€8.77 / €17`); off by default, turn it on in the General settings; hidden when no extra plan, grayed out when disabled
 - **Per-ring visibility** — each ring can be independently shown or hidden from the General settings
 - **Dynamic colors** — green → yellow → orange → red based on utilization
 - **Customizable Appearance** — **Follow System Theme** (default) or **Custom Colors** with per-threshold color pickers; text colors always follow the system theme
@@ -26,12 +20,22 @@ A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular 
 ## Requirements
 
 - KDE Plasma 6
-- Python 3
+- Python 3.10+
 - `kpackagetool6`
 - `plasma5support` QML module (`org.kde.plasma.plasma5support`)
 - [Claude Code](https://code.claude.com/docs) (tested with 2.1.355), signed in with a Claude subscription
 
 ## Installation
+
+From a release: download the `.plasmoid` file from [Releases](https://github.com/codexis/plasma-applet-claude-usage/releases), then:
+
+```bash
+kpackagetool6 --type Plasma/Applet --install plasma-claude-usage-<version>.plasmoid
+```
+
+To update, use `--upgrade` instead of `--install` and restart `plasmashell`.
+
+From source:
 
 ```bash
 git clone https://github.com/codexis/plasma-applet-claude-usage
@@ -39,7 +43,7 @@ cd plasma-applet-claude-usage
 bash install.sh
 ```
 
-The script installs the plasmoid and restarts `plasmashell` automatically so the updated widget is applied immediately — no need to remove and re-add it.
+`install.sh` installs the plasmoid and restarts `plasmashell` automatically so the updated widget is applied immediately — no need to remove and re-add it.
 
 After installation, add the widget to your desktop or panel:
 
@@ -51,7 +55,7 @@ Or test in a window without touching the desktop:
 plasmawindowed io.github.codexis.claudeusage
 ```
 
-### Reinstalling / updating
+### Reinstalling / updating from source
 
 ```bash
 bash install.sh

@@ -2,7 +2,7 @@
 
 What the shared skills `self-review` and `minimalism` (`~/.agents/skills/`) need to know about this
 repository. The process is in the skills, the facts are here. What counts as a defect is in
-`REVIEW.md`, the checks to run are in `AGENTS.md`, «Готовность задачи».
+`REVIEW.md`, the checks to run are in `AGENTS.md`, «Definition of done».
 
 ## Generated and copied files
 

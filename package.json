@@ -1,6 +1,6 @@
 {
   "name": "plasma-applet-claude-usage",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.1",
   "description": "A KDE Plasma 6 plasmoid that displays your Claude AI usage as animated circular progress rings for the **session** (5-hour) and **weekly** (7-day) rate-limit windows.",
   "main": "index.js",
   "directories": {
@@ -15,7 +15,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "bugs": {
     "url": "https://github.com/codexis/plasma-applet-claude-usage/issues"
